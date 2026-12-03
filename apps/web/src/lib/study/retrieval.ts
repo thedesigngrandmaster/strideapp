@@ -9,6 +9,7 @@ const STOPWORDS = new Set([
   "tell", "give", "according", "notes", "note", "material", "materials", "document", "documents",
   "say", "says", "said", "mean", "means", "meaning", "work", "works", "using", "use",
   "app", "application", "called", "name", "title", "chatbot", "assistant", "stride", "strideapp",
+  "current", "date", "day", "now", "time", "today",
 ]);
 
 export interface ScoredChunk {
