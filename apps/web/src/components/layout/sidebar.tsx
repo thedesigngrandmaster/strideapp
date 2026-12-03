@@ -146,8 +146,9 @@ export function Sidebar() {
           >
             <Settings className="size-4" />
           </Link>
-          {authenticated && <SignOutButton compact className="size-8" />}
         </div>
+
+        {authenticated && <SignOutButton className="w-full" />}
       </div>
     </aside>
   );

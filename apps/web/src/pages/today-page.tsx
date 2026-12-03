@@ -224,7 +224,7 @@ export default function TodayPage() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_0.6fr]">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {/* Today's plan */}
           <Card>
             <CardHeader className="flex-row items-center justify-between gap-3">
@@ -333,7 +333,7 @@ export default function TodayPage() {
           </Card>
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {/* Streak */}
           <Card>
             <CardHeader className="pb-3">

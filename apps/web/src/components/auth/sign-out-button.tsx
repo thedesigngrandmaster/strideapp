@@ -20,7 +20,7 @@ export function SignOutButton({ compact = false, className }: SignOutButtonProps
         type="button"
         onClick={handleSignOut}
         className={cn(
-          "grid size-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-destructive",
+          "grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-destructive",
           className,
         )}
         aria-label="Sign out"
