@@ -19,7 +19,6 @@ import {
   Info,
   KeyRound,
   Loader2,
-  LogOut,
   Mail,
   RefreshCw,
   RotateCcw,
@@ -36,6 +35,7 @@ import {
   WifiOff,
 } from "@/components/icons";
 import { PageHeader } from "@/components/common/page-header";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -65,7 +65,7 @@ import {
 import { resetDemoData } from "@/lib/db/seed";
 import { flushOutbox } from "@/lib/sync/engine";
 import { ACADEMIC_LEVELS, META_LAST_SYNC } from "@/lib/constants";
-import { clearSession, isEmail, signOut } from "@/lib/auth";
+import { clearSession, isEmail } from "@/lib/auth";
 import { todayKey } from "@/lib/date";
 import { useBackend } from "@/lib/hooks/use-backend";
 import { useInstallPrompt } from "@/lib/hooks/use-install-prompt";
@@ -254,11 +254,6 @@ export function SettingsClient() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleSignOut = () => {
-    signOut();
-    window.location.assign("/login/");
   };
 
   const toggleNotifications = async (enabled: boolean) => {
@@ -591,10 +586,7 @@ export function SettingsClient() {
                     Changing the preferred email changes the address you sign in with.
                   </p>
                 </div>
-                <Button variant="outline" size="sm" onClick={handleSignOut}>
-                  <LogOut className="size-3.5" />
-                  Sign out
-                </Button>
+                <SignOutButton />
               </div>
             </CardContent>
           </Card>

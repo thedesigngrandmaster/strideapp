@@ -4,6 +4,7 @@ import { Link } from "@/lib/router";
 import { usePathname } from "@/lib/router";
 import { Flame, Settings, WifiOff } from "@/components/icons";
 import { LogoMark } from "@/components/brand/logo";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { pageTitle } from "@/components/layout/nav-items";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +65,7 @@ export function TopBar() {
           >
             <Settings className="size-[18px]" />
           </Link>
+          {authenticated && <SignOutButton compact />}
           <Link href="/settings/" prefetch className="hidden lg:block" aria-label="Your profile">
             <Avatar name={account?.name ?? "Guest"} src={account?.avatarUrl} className="size-9" />
           </Link>

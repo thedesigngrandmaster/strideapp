@@ -11,6 +11,7 @@ import {
   Snowflake,
 } from "@/components/icons";
 import { Logo } from "@/components/brand/logo";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -145,6 +146,7 @@ export function Sidebar() {
           >
             <Settings className="size-4" />
           </Link>
+          {authenticated && <SignOutButton compact className="size-8" />}
         </div>
       </div>
     </aside>
