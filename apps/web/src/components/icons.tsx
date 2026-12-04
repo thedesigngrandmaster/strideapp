@@ -10,6 +10,7 @@ import {
   CalendarClockIcon,
   CalendarDaysIcon,
   Cancel01Icon,
+  Cards01Icon,
   CancelCircleIcon,
   CheckIcon,
   CheckmarkCircle02Icon,
@@ -34,11 +35,13 @@ import {
   KeyRoundIcon,
   LaptopIcon,
   LibraryIcon,
+  Link01Icon,
   ListChecksIcon,
   LoaderCircleIcon,
   LockIcon,
   Logout01Icon,
   Mail01Icon,
+  Menu01Icon,
   MonitorIcon,
   PinIcon,
   PinOffIcon,
@@ -87,6 +90,7 @@ export const BookOpen = icon(BookOpen01Icon);
 export const CalendarClock = icon(CalendarClockIcon);
 export const CalendarDays = icon(CalendarDaysIcon);
 export const Check = icon(CheckIcon);
+export const Cards = icon(Cards01Icon);
 export const CheckCircle2 = icon(CheckmarkCircle02Icon);
 export const ChevronRight = icon(ChevronRightIcon);
 export const Circle = icon(CircleIcon);
@@ -109,11 +113,13 @@ export const Info = icon(InfoIcon);
 export const KeyRound = icon(KeyRoundIcon);
 export const Laptop = icon(LaptopIcon);
 export const Library = icon(LibraryIcon);
+export const LinkIcon = icon(Link01Icon);
 export const ListChecks = icon(ListChecksIcon);
 export const Loader2 = icon(LoaderCircleIcon);
 export const Lock = icon(LockIcon);
 export const LogOut = icon(Logout01Icon);
 export const Mail = icon(Mail01Icon);
+export const Menu = icon(Menu01Icon);
 export const Monitor = icon(MonitorIcon);
 export const Pin = icon(PinIcon);
 export const PinOff = icon(PinOffIcon);

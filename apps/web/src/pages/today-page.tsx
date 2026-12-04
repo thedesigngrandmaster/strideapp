@@ -72,6 +72,7 @@ export default function TodayPage() {
   const earnedToday = dailyXp(xpEvents);
   const level = levelProgress(profile.xp);
   const readyDocuments = documents.filter((document) => document.status === "ready");
+  const libraryEmpty = documents.length === 0;
   const totalPages = readyDocuments.reduce((sum, document) => sum + document.pageCount, 0);
   const weakTopics = [...topics].sort((a, b) => a.mastery - b.mastery).slice(0, 3);
   const avgMastery = topics.length
@@ -104,24 +105,26 @@ export default function TodayPage() {
           </>
         }
         description={
-          studiedToday
-            ? "Today is already counted. Anything else is a bonus, not a debt."
-            : "A short session is enough to keep the thread. Your saved work is ready when you are."
+          libraryEmpty
+            ? "Add a textbook, past question, slide deck, or set of notes and StrideApp will build your first practice set."
+            : studiedToday
+              ? "Today is already counted. Anything else is a bonus, not a debt."
+              : "A short session is enough to keep the thread. Your saved work is ready when you are."
         }
         action={
           <>
-            <Link href="/ask/" prefetch>
-              <Button variant="outline">
+            <Button asChild variant="outline">
+              <Link href="/ask/" prefetch>
                 <Sparkles className="size-4" />
                 Ask a question
-              </Button>
-            </Link>
-            <Link href={nextStep ? stepHref(nextStep) : "/study/"} prefetch>
-              <Button>
-                {studiedToday ? "Keep going" : "Start today"}
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link href={libraryEmpty ? "/library/" : nextStep ? stepHref(nextStep) : "/study/"} prefetch>
+                {libraryEmpty ? "Add a source" : studiedToday ? "Keep going" : "Start today"}
                 <ArrowRight className="size-4" />
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </>
         }
       />
@@ -142,26 +145,36 @@ export default function TodayPage() {
               </Badge>
             </div>
             <h2 className="mt-3 max-w-xl text-balance text-[28px] leading-[1.08] sm:text-[36px]">
-              {nextStep ? nextStep.title : "You are all caught up for today."}
+              {libraryEmpty
+                ? "Your study space is ready for its first source."
+                : nextStep
+                  ? nextStep.title
+                  : "You are all caught up for today."}
             </h2>
             <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-muted-foreground">
-              {nextStep
-                ? nextStep.description
-                : "Your path is clear. You can still ask a question, review a weak topic, or let today be a light one."}
+              {libraryEmpty
+                ? "Upload a file under 3 MB, or paste a public link to a larger textbook or PDF. Answers, quizzes, and flashcards will come from that material only."
+                : nextStep
+                  ? nextStep.description
+                  : "Your path is clear. You can still ask a question, review a weak topic, or let today be a light one."}
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2">
-              <Link href={nextStep ? stepHref(nextStep) : "/study/"}>
-                <Button>
-                  <Target className="size-4" />
-                  {nextStep ? `Start ${nextStep.estimatedMinutes} min step` : "Open study path"}
-                </Button>
-              </Link>
-              <Link href="/study/">
-                <Button variant="ghost">
-                  See the full plan
+              <Button asChild>
+                <Link href={libraryEmpty ? "/library/" : nextStep ? stepHref(nextStep) : "/study/"}>
+                  {libraryEmpty ? <Library className="size-4" /> : <Target className="size-4" />}
+                  {libraryEmpty
+                    ? "Add your first source"
+                    : nextStep
+                      ? `Start ${nextStep.estimatedMinutes} min step`
+                      : "Open study path"}
+                </Link>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link href="/library/">
+                  {libraryEmpty ? "See supported formats" : "Open library"}
                   <ChevronRight className="size-4" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-muted-foreground">
               <span className="flex items-center gap-1.5">
@@ -234,12 +247,12 @@ export default function TodayPage() {
                   Three small steps, ordered by what needs attention.
                 </p>
               </div>
-              <Link href="/study/">
-                <Button variant="ghost" size="sm">
+              <Button asChild variant="ghost" size="sm">
+<Link href="/study/">
                   View path
                   <ChevronRight className="size-4" />
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardHeader>
             <CardContent className="space-y-2">
               {todoSteps.length === 0 ? (
@@ -248,11 +261,11 @@ export default function TodayPage() {
                   <p className="mt-1 text-[12px] text-muted-foreground">
                     Pick a weak topic or ask a question if you want a light review.
                   </p>
-                  <Link href="/quiz/" className="mt-3 inline-block">
-                    <Button variant="outline" size="sm">
+                  <Button asChild variant="outline" size="sm">
+<Link href="/quiz/" className="mt-3 inline-block">
                       Browse quizzes
-                    </Button>
-                  </Link>
+                    </Link>
+</Button>
                 </div>
               ) : (
                 todoSteps.map((step) => {
@@ -271,11 +284,11 @@ export default function TodayPage() {
                           {step.estimatedMinutes} min · {step.reason}
                         </p>
                       </div>
-                      <Link href={stepHref(step)} className="shrink-0">
-                        <Button variant="soft" size="sm">
+                      <Button asChild variant="soft" size="sm">
+<Link href={stepHref(step)} className="shrink-0">
                           Start
-                        </Button>
-                      </Link>
+                        </Link>
+</Button>
                     </div>
                   );
                 })
@@ -292,12 +305,12 @@ export default function TodayPage() {
                   Saved locally, with the page they came from.
                 </p>
               </div>
-              <Link href="/ask/">
-                <Button variant="ghost" size="sm">
+              <Button asChild variant="ghost" size="sm">
+<Link href="/ask/">
                   Ask again
                   <ArrowRight className="size-4" />
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardHeader>
             <CardContent className="space-y-2">
               {answers.length === 0 ? (
@@ -357,11 +370,11 @@ export default function TodayPage() {
                 </span>
                 <span className="font-display text-sm">{profile.freezeCount}</span>
               </div>
-              <Link href="/progress/">
-                <Button variant="outline" size="sm" className="w-full">
+              <Button asChild variant="outline" size="sm" className="w-full">
+<Link href="/progress/">
                   See your progress
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
 
@@ -388,12 +401,12 @@ export default function TodayPage() {
                   </div>
                 </div>
               ))}
-              <Link href="/quiz/">
-                <Button variant="soft" size="sm" className="w-full">
+              <Button asChild variant="soft" size="sm" className="w-full">
+<Link href="/quiz/">
                   <ListChecks className="size-4" />
                   All quizzes
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
         </div>

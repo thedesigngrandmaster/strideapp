@@ -75,7 +75,7 @@ async function hashPassword(password: string, salt: string): Promise<string> {
   }
 
   // A fallback for browsers that expose IndexedDB but not Web Crypto (rare,
-  // usually non-secure origins). This is a demo account, not server auth.
+  // usually non-secure origins). Accounts are local to this device.
   let hash = 2166136261;
   for (let index = 0; index < value.length; index += 1) {
     hash ^= value.charCodeAt(index);
@@ -172,7 +172,6 @@ export async function createAccount(input: AccountInput): Promise<void> {
     passwordHash,
     passwordSalt: salt,
     onboarded: true,
-    demoMode: true,
     backendUrl: base.backendUrl || API_URL,
   });
 

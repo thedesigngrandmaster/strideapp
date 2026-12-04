@@ -1,7 +1,7 @@
 export type ID = string;
 
 export type DocumentStatus = "queued" | "indexing" | "ready" | "error";
-export type AnswerMode = "local" | "server" | "demo";
+export type AnswerMode = "local" | "server";
 export type Confidence = "high" | "medium" | "low" | "none";
 export type StepType = "review" | "quiz" | "read" | "ask";
 export type StepStatus = "todo" | "done" | "skipped";
@@ -41,7 +41,6 @@ export interface Profile {
   reminderHour: number;
   createdAt: string;
   onboarded: boolean;
-  demoMode: boolean;
   backendUrl: string;
   driveFolderId?: string;
   aiMode: "local" | "server";
@@ -64,6 +63,8 @@ export interface StudyDocument {
   pinned: boolean;
   lastIndexedAt?: string;
   error?: string;
+  sourceUrl?: string;
+  sourceKind?: "upload" | "link";
   accent: "mint" | "butter" | "lavender" | "coral";
 }
 

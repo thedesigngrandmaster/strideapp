@@ -80,7 +80,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             </ul>
             <p className="mt-8 flex items-center gap-2 text-[11px] text-muted-foreground">
               <Check className="size-3.5 text-primary" />
-              Google Drive access happens only after you sign in.
+              Your account and study library stay in this browser.
             </p>
           </section>
 
@@ -89,7 +89,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
               {children}
             </div>
             <p className="mt-3 text-center text-[10.5px] leading-relaxed text-muted-foreground">
-              Demo account data is stored in this browser. No server account is created.
+              This is a local account stored in this browser. No server account is created.
             </p>
           </section>
         </main>

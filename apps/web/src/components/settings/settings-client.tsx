@@ -18,6 +18,7 @@ import {
   HardDrive,
   Info,
   KeyRound,
+  LinkIcon,
   Loader2,
   Mail,
   RefreshCw,
@@ -62,7 +63,7 @@ import {
   requestPersistentStorage,
   updateProfile,
 } from "@/lib/db/repositories";
-import { resetDemoData } from "@/lib/db/seed";
+import { clearStudyData } from "@/lib/db/seed";
 import { flushOutbox } from "@/lib/sync/engine";
 import { ACADEMIC_LEVELS, META_LAST_SYNC } from "@/lib/constants";
 import { clearSession, isEmail } from "@/lib/auth";
@@ -138,7 +139,7 @@ export function SettingsClient() {
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof getStorageEstimate>>>(null);
   const [lastSync, setLastSync] = useState<string | undefined>();
-  const [confirm, setConfirm] = useState<"reset" | "clear" | null>(null);
+  const [confirm, setConfirm] = useState<"library" | "clear" | null>(null);
   const [resetting, setResetting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const outbox = useLiveQuery(() => db.outbox.count(), []);
@@ -312,9 +313,9 @@ export function SettingsClient() {
   const connectDrive = () => {
     const base = apiBase(form.backendUrl);
     if (!backend.reachable && !form.backendUrl) {
-      toast("Start the Go API first", {
-        description: "Set the backend URL, then connect Google Drive.",
-      });
+      // Public Drive links work without an OAuth backend. Send the learner to
+      // the library importer instead of dead-ending on a setup screen.
+      window.location.href = "/library/?add=link";
       return;
     }
     window.location.href = `${base}/v1/auth/google/start?redirect=${encodeURIComponent(
@@ -334,7 +335,7 @@ export function SettingsClient() {
     try {
       const result = await api.syncDrive(form.backendUrl, folderId);
       toast(`Queued ${result.queued} file${result.queued === 1 ? "" : "s"}`, {
-        description: "Text extraction runs in the Go worker. Originals stay in Drive.",
+        description: "Text extraction runs through the connected API. Originals stay in Drive.",
       });
     } catch (error) {
       toast("Could not start the sync", {
@@ -388,18 +389,19 @@ export function SettingsClient() {
     });
   };
 
-  const resetDemo = async () => {
+  const clearLibrary = async () => {
     setResetting(true);
     try {
-      const hadAccount = Boolean(profile.passwordHash);
-      await resetDemoData();
-      if (!hadAccount) clearSession();
-      toast("Demo library restored", { description: "Reloading…" });
-      window.setTimeout(() => window.location.reload(), 700);
+      await clearStudyData();
+      toast("Study library cleared", {
+        description: "Your account and preferences are still here.",
+      });
+      setConfirm(null);
     } catch (error) {
-      toast("Could not reset demo data", {
+      toast("Could not clear the library", {
         description: error instanceof Error ? error.message : "Try again.",
       });
+    } finally {
       setResetting(false);
     }
   };
@@ -621,12 +623,12 @@ export function SettingsClient() {
                   context.
                 </p>
               )}
-              <Link href="/welcome/courses/" className="mt-3 inline-block">
-                <Button variant="outline" size="sm">
+              <Button asChild variant="outline" size="sm">
+<Link href="/welcome/courses/" className="mt-3 inline-block">
                   <BookOpen className="size-3.5" />
                   {profile.courses && profile.courses.length > 0 ? "Edit courses" : "Add courses"}
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
 
@@ -712,7 +714,8 @@ export function SettingsClient() {
                 Google Drive & sync
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                Read-only access. The Go API extracts text; originals stay in Drive.
+                Import a public Drive file link instantly, or connect the optional API for folder
+                sync. Originals stay in Drive; StrideApp keeps the extracted text.
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -746,7 +749,7 @@ export function SettingsClient() {
               <Field
                 label="API URL"
                 htmlFor="backendUrl"
-                hint="The Go API. Leave empty for the local demo library."
+                hint="Optional. Leave empty to use on-device indexing and public Drive links."
               >
                 <div className="flex gap-2">
                   <Input
@@ -782,16 +785,22 @@ export function SettingsClient() {
               </Field>
 
               <div className="flex flex-wrap gap-2">
+                <Button asChild>
+                  <Link href="/library/?add=link">
+                    <LinkIcon className="size-4" />
+                    Import a Drive link
+                  </Link>
+                </Button>
                 <Button variant="outline" onClick={() => void syncDrive()} disabled={syncing}>
                   {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
                   Sync folder
                 </Button>
-                <Link href="/library/">
-                  <Button variant="ghost">
+                <Button asChild variant="ghost">
+                  <Link href="/library/">
                     <FolderOpen className="size-4" />
                     Open library
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
                 <a
                   href={`${GITHUB_URL}/blob/main/docs/GOOGLE_DRIVE_SETUP.md`}
                   target="_blank"
@@ -918,9 +927,9 @@ export function SettingsClient() {
                     <span className="ml-1 rounded-full bg-primary-soft px-1.5 text-[10px] text-primary">{outbox}</span>
                   )}
                 </Button>
-                <Button variant="outline" onClick={() => setConfirm("reset")}>
+                <Button variant="outline" onClick={() => setConfirm("library")}>
                   <RotateCcw className="size-4" />
-                  Restore demo data
+                  Clear library
                 </Button>
               </div>
 
@@ -965,12 +974,12 @@ export function SettingsClient() {
                   instructions are on the download page.
                 </p>
               )}
-              <Link href="/download/">
-                <Button variant="outline" size="sm" className="w-full">
+              <Button asChild variant="outline" size="sm" className="w-full">
+<Link href="/download/">
                   Install instructions
                   <ExternalLink className="size-3.5" />
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
 
@@ -1034,17 +1043,17 @@ export function SettingsClient() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirm === "reset" ? "Restore the demo library?" : "Clear all local data?"}
+              {confirm === "library" ? "Clear your study library?" : "Clear all local data?"}
             </DialogTitle>
             <DialogDescription>
-              {confirm === "reset"
-                ? "This replaces your current local data with the seeded demo library. Export a backup first if you want to keep anything."
-                : "This deletes every document, answer, quiz attempt, and setting in this browser. It cannot be undone."}
+              {confirm === "library"
+                ? "This removes every source, passage, answer, quiz, flashcard set, and path from this device. Your account and preferences stay."
+                : "This deletes every document, answer, quiz attempt, account, and setting in this browser. It cannot be undone."}
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-2xl bg-coral-soft/60 p-3 text-[11.5px] leading-relaxed text-destructive">
-            {confirm === "reset"
-              ? "Your current local progress will be overwritten."
+            {confirm === "library"
+              ? "Export a backup first if you want to keep anything."
               : "There is no cloud copy unless you exported one."}
           </div>
           <DialogFooter>
@@ -1054,13 +1063,13 @@ export function SettingsClient() {
             <Button
               variant={confirm === "clear" ? "destructive" : "default"}
               onClick={() => {
-                if (confirm === "reset") void resetDemo();
+                if (confirm === "library") void clearLibrary();
                 else void clearEverything();
               }}
               disabled={resetting}
             >
               {resetting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-              {confirm === "reset" ? "Restore demo" : "Clear everything"}
+              {confirm === "library" ? "Clear library" : "Clear everything"}
             </Button>
           </DialogFooter>
         </DialogContent>

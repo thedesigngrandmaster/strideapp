@@ -1,30 +1,32 @@
 
-import { useMemo, useState } from "react";
-import { Link } from "@/lib/router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "@/lib/router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
 import {
   BookOpen,
-  Check,
-  ChevronRight,
+  Cards,
   Cloud,
   CloudOff,
-  Download,
   ExternalLink,
   FileText,
   FolderOpen,
   HardDrive,
-  Info,
   Library,
+  LinkIcon,
   ListChecks,
   Loader2,
   Pin,
   PinOff,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   WifiOff,
 } from "@/components/icons";
+import { AddSourceDialog, type SourceMode } from "@/components/library/add-source-dialog";
+import { FlashcardsDialog } from "@/components/library/flashcards-dialog";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +50,7 @@ import { relativeTime } from "@/lib/date";
 import { useLibraryData } from "@/lib/hooks/use-data";
 import { useBackend } from "@/lib/hooks/use-backend";
 import { useOnline } from "@/lib/hooks/use-online";
+import { deleteDocumentAndData } from "@/lib/study/import";
 import type { Chunk, DocumentStatus, StudyDocument } from "@/lib/types";
 import { cn, formatBytes, pluralize, truncate } from "@/lib/utils";
 
@@ -74,7 +77,9 @@ const tintClass = {
   coral: "bg-coral-soft text-destructive",
 };
 
-const GITHUB_URL = import.meta.env.VITE_GITHUB_URL || "https://github.com/thedesigngrandmaster/strideapp";
+function topicNameFor(document: StudyDocument): string {
+  return document.name.replace(/\.[a-z0-9]+$/i, "").trim() || document.name;
+}
 
 export function LibraryClient() {
   const data = useLibraryData();
@@ -82,9 +87,19 @@ export function LibraryClient() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState<StudyDocument | null>(null);
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sourceMode, setSourceMode] = useState<SourceMode>("file");
+  const [flashcardsOpen, setFlashcardsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const searchParams = useSearchParams();
   const backend = useBackend(data?.profile?.backendUrl);
+
+  useEffect(() => {
+    if (searchParams.get("add") === "link") {
+      setSourceMode("link");
+      setSourceOpen(true);
+    }
+  }, [searchParams]);
 
   const selectedChunks = useLiveQuery<Chunk[]>(
     async () =>
@@ -135,9 +150,16 @@ export function LibraryClient() {
     (document) => document.status === "indexing" || document.status === "queued",
   );
 
+  const openSource = (mode: SourceMode) => {
+    setSourceMode(mode);
+    setSourceOpen(true);
+  };
+
   const connectDrive = () => {
     if (!backend.reachable) {
-      setSetupOpen(true);
+      // Without a configured OAuth backend, the honest fallback is a public
+      // Drive file link. It still lets the learner index a real source.
+      openSource("link");
       return;
     }
     const redirect = `${window.location.origin}/library/`;
@@ -181,25 +203,24 @@ export function LibraryClient() {
     <div className="stagger space-y-5">
       <PageHeader
         eyebrow="Library"
-        title="Your sources, without the disk tax."
-        description="Drive stays the source of truth. StrideApp keeps only extracted text and page maps so your device stays light and your answers stay cited."
+        title="Your sources, ready to study."
+        description="Upload a PDF, past question, slide deck, or set of notes. StrideApp extracts the text on this device so every answer, quiz, and flashcard stays grounded in your material."
         action={
           <>
-            <Button variant="outline" onClick={() => void syncNow()} disabled={syncing}>
-              {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-              Sync Drive
-            </Button>
-            {backend.connected ? (
-              <Button onClick={() => void syncNow()}>
-                <Cloud className="size-4" />
-                Drive connected
-              </Button>
-            ) : (
-              <Button onClick={connectDrive}>
-                <Cloud className="size-4" />
-                Connect Google Drive
+            {backend.connected && (
+              <Button variant="outline" onClick={() => void syncNow()} disabled={syncing}>
+                {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                Sync Drive
               </Button>
             )}
+            <Button variant="outline" onClick={connectDrive}>
+              <Cloud className="size-4" />
+              {backend.connected ? "Drive connected" : "Drive link"}
+            </Button>
+            <Button onClick={() => openSource("file")}>
+              <Plus className="size-4" />
+              Add source
+            </Button>
           </>
         }
       />
@@ -215,8 +236,8 @@ export function LibraryClient() {
         />
         <MiniStat
           label="Drive"
-          value={backend.connected ? "Linked" : "Not linked"}
-          hint={backend.connected ? "Read-only access" : "Demo library active"}
+          value={backend.connected ? "Linked" : "Link import"}
+          hint={backend.connected ? "Read-only access" : "Paste a public file link"}
           icon={backend.connected ? Cloud : CloudOff}
         />
       </div>
@@ -258,20 +279,29 @@ export function LibraryClient() {
         <Card>
           <CardContent className="py-12 text-center">
             <span className="mx-auto grid size-14 place-items-center rounded-3xl bg-primary-soft text-primary">
-              <FolderOpen className="size-6" />
+              {documents.length === 0 ? <Library className="size-6" /> : <FolderOpen className="size-6" />}
             </span>
-            <h2 className="mt-4 text-xl">No documents match that.</h2>
-            <p className="mx-auto mt-2 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
-              Clear the search, change the filter, or connect a Drive folder to index new
-              material.
+            <h2 className="mt-4 text-xl">
+              {documents.length === 0 ? "Your library is ready for its first source." : "No documents match that."}
+            </h2>
+            <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted-foreground">
+              {documents.length === 0
+                ? "Upload a file under 3 MB, or paste a public link to a larger textbook, PDF, or slide deck. StrideApp will index the text and build practice from it."
+                : "Clear the search or change the filter. You can also add another source to widen your library."}
             </p>
-            <div className="mt-5 flex justify-center gap-2">
-              <Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); }}>
-                Clear filters
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {documents.length > 0 && (
+                <Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); }}>
+                  Clear filters
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => openSource("link")}>
+                <LinkIcon className="size-4" />
+                Paste a link
               </Button>
-              <Button onClick={connectDrive}>
-                <Cloud className="size-4" />
-                Connect Drive
+              <Button onClick={() => openSource("file")}>
+                <Plus className="size-4" />
+                Add source
               </Button>
             </div>
           </CardContent>
@@ -299,8 +329,8 @@ export function LibraryClient() {
             <div>
               <p className="font-display text-[15px] font-medium">Only text is kept on device.</p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                The Go worker streams each file, extracts the text, stores page-aware chunks, and
-                deletes the temporary file. Originals remain in Google Drive.
+                Uploads are read in your browser. StrideApp stores page-aware text and citations,
+                not the original file or a copy on a server.
               </p>
             </div>
           </CardContent>
@@ -313,8 +343,8 @@ export function LibraryClient() {
             <div>
               <p className="font-display text-[15px] font-medium">Index once, use offline.</p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                Once a document is ready, its passages, quizzes, and answers stay available
-                without a connection. Only new indexing needs the network.
+                Once a document is ready, its passages, quizzes, flashcards, and answers stay
+                available without a connection. Only adding a new link needs the network.
               </p>
             </div>
           </CardContent>
@@ -336,10 +366,23 @@ export function LibraryClient() {
                     <Badge key={tag} variant="outline">{tag}</Badge>
                   ))}
                 </div>
-                <DialogTitle className="text-[24px]">{selected.name}</DialogTitle>
-                <DialogDescription className="flex items-center gap-1.5">
-                  <FolderOpen className="size-3.5" />
-                  {selected.folder}
+                <DialogTitle className="break-words text-[24px]">{selected.name}</DialogTitle>
+                <DialogDescription className="flex flex-wrap items-center gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <FolderOpen className="size-3.5" />
+                    {selected.folder}
+                  </span>
+                  {selected.sourceUrl && (
+                    <a
+                      href={selected.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-primary hover:underline"
+                    >
+                      <ExternalLink className="size-3" />
+                      Open original
+                    </a>
+                  )}
                 </DialogDescription>
               </DialogHeader>
 
@@ -376,6 +419,12 @@ export function LibraryClient() {
                 </div>
               )}
 
+              {selected.status === "error" && (
+                <p className="rounded-2xl border border-[#e8c9c1] bg-coral-soft/70 p-4 text-[12px] leading-relaxed text-destructive">
+                  {selected.error ?? "StrideApp could not read this source. Try another file or link."}
+                </p>
+              )}
+
               <div>
                 <p className="mb-2 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   Passage preview
@@ -400,7 +449,7 @@ export function LibraryClient() {
                 </div>
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="flex-wrap gap-2">
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -411,73 +460,55 @@ export function LibraryClient() {
                   {selected.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
                   {selected.pinned ? "Unpin" : "Pin"}
                 </Button>
+                <Button
+                  variant="outline"
+                  className="text-destructive hover:bg-coral-soft/50"
+                  onClick={async () => {
+                    if (!window.confirm(`Remove “${selected.name}” and its practice questions?`)) return;
+                    await deleteDocumentAndData(selected.id);
+                    setSelected(null);
+                    toast("Source removed", {
+                      description: "Its passages and quizzes have been deleted from this device.",
+                    });
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                  Remove
+                </Button>
                 <DialogClose asChild>
                   <Button variant="outline">Close</Button>
                 </DialogClose>
-                <Link href={`/quiz/?topic=${encodeURIComponent(selected.tags[0] ?? "")}`}>
-                  <Button>
+                <Button
+                  variant="outline"
+                  disabled={selected.status !== "ready" || (selectedChunks?.length ?? 0) === 0}
+                  onClick={() => setFlashcardsOpen(true)}
+                >
+                  <Cards className="size-4" />
+                  Flashcards
+                </Button>
+                <Button asChild disabled={selected.status !== "ready"}>
+                  <Link href={`/quiz/?topic=${encodeURIComponent(topicNameFor(selected))}`}>
                     <ListChecks className="size-4" />
-                    Practice this topic
-                  </Button>
-                </Link>
+                    Practice this source
+                  </Link>
+                </Button>
               </DialogFooter>
             </>
           )}
         </DialogContent>
       </Dialog>
 
-      {/* Drive setup */}
-      <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <div className="mb-1 flex items-center gap-2">
-              <Badge variant="mint" className="gap-1.5">
-                <Cloud className="size-3" />
-                Google Drive
-              </Badge>
-              <Badge variant="outline">Read-only</Badge>
-            </div>
-            <DialogTitle>Connect Drive in three steps</DialogTitle>
-            <DialogDescription>
-              The demo library works now. To index your real folders, start the Go API and create
-              a Google OAuth client.
-            </DialogDescription>
-          </DialogHeader>
-          <ol className="space-y-3">
-            {[
-              "Start the Go API and set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.",
-              "Add the callback URL to Google Cloud Console and enable the Drive API.",
-              "Come back here, connect Drive, and paste your folder ID in Settings.",
-            ].map((step, index) => (
-              <li key={step} className="flex gap-3 text-[12.5px] leading-relaxed text-muted-foreground">
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary-soft text-[11px] font-medium text-primary">
-                  {index + 1}
-                </span>
-                {step}
-              </li>
-            ))}
-          </ol>
-          <div className="rounded-2xl bg-muted/50 p-3 text-[11px] leading-relaxed text-muted-foreground">
-            <Info className="mb-1 size-3.5 text-primary" />
-            StrideApp asks for read-only Drive access. It never edits, deletes, or shares your files.
-          </div>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">Not now</Button>
-            </DialogClose>
-            <Button asChild>
-              <a
-                href={`${GITHUB_URL}/blob/main/docs/GOOGLE_DRIVE_SETUP.md`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink className="size-4" />
-                Open setup guide
-              </a>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AddSourceDialog
+        open={sourceOpen}
+        onOpenChange={setSourceOpen}
+        initialMode={sourceMode}
+      />
+      <FlashcardsDialog
+        open={flashcardsOpen}
+        onOpenChange={setFlashcardsOpen}
+        document={selected}
+        chunks={selectedChunks}
+      />
     </div>
   );
 }
@@ -570,16 +601,22 @@ function DocumentCard({
             </div>
           )}
           <div className="mt-3 flex items-center gap-1.5">
-            <Button variant="soft" size="sm" className="flex-1" onClick={onOpen}>
+            <Button variant="soft" size="sm" className="min-w-0 flex-1" onClick={onOpen}>
               <BookOpen className="size-3.5" />
               Details
             </Button>
-            <Link href={`/quiz/?topic=${encodeURIComponent(document.tags[0] ?? "")}`} className="flex-1">
-              <Button variant="outline" size="sm" className="w-full">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="min-w-0 flex-1"
+              disabled={document.status !== "ready"}
+            >
+              <Link href={`/quiz/?topic=${encodeURIComponent(topicNameFor(document))}`}>
                 <ListChecks className="size-3.5" />
                 Practice
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       </CardContent>

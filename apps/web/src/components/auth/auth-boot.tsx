@@ -3,10 +3,9 @@ import { useEffect } from "react";
 import { ensureSeed } from "@/lib/db/seed";
 
 /**
- * Auth pages live outside the app shell, but they still need the seeded demo
- * profile so the signup form can prefill and the demo library exists after the
- * first account is created. Rendering children immediately keeps the form
- * interactive while IndexedDB opens.
+ * Auth pages live outside the app shell but still need IndexedDB opened and
+ * legacy sample rows removed before the signup form reads the local profile.
+ * Rendering children immediately keeps the form interactive while that runs.
  */
 export function AuthBoot({ children }: { children: React.ReactNode }) {
   useEffect(() => {

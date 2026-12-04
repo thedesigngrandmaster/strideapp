@@ -150,18 +150,18 @@ export default function ProgressPage() {
         description="Mastery is a moving average, not a grade. This page shows what is warming up, what needs care, and how steady the habit has been."
         action={
           <>
-            <Link href="/quiz/">
-              <Button variant="outline">
+            <Button asChild variant="outline">
+<Link href="/quiz/">
                 <ListChecks className="size-4" />
                 Practice a topic
-              </Button>
-            </Link>
-            <Link href="/study/">
-              <Button>
+              </Link>
+</Button>
+            <Button asChild >
+<Link href="/study/">
                 Open study path
                 <ArrowRight className="size-4" />
-              </Button>
-            </Link>
+              </Link>
+</Button>
           </>
         }
       />
@@ -264,12 +264,12 @@ export default function ProgressPage() {
                 <CardTitle className="text-[20px]">Mastery by topic</CardTitle>
                 <p className="mt-1 text-[12px] text-muted-foreground">Lowest first, so the next step is obvious.</p>
               </div>
-              <Link href="/quiz/">
-                <Button variant="ghost" size="sm">
+              <Button asChild variant="ghost" size="sm">
+<Link href="/quiz/">
                   Practice
                   <ArrowRight className="size-3.5" />
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardHeader>
             <CardContent className="space-y-5">
               {sortedTopics.map((topic) => (
@@ -403,11 +403,11 @@ export default function ProgressPage() {
                 A 10-minute session is a real session. The streak is there to support the habit,
                 not to become another deadline.
               </p>
-              <Link href="/today/">
-                <Button variant="outline" size="sm" className="mt-3 w-full">
+              <Button asChild variant="outline" size="sm" className="mt-3 w-full">
+<Link href="/today/">
                   Back to today
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
         </aside>

@@ -112,12 +112,12 @@ export default function DownloadPage() {
             <Link href="/" className="hidden text-[13px] text-muted-foreground hover:text-foreground sm:block">
               Back to home
             </Link>
-            <Link href="/today/" prefetch>
-              <Button size="sm">
+            <Button asChild size="sm">
+<Link href="/today/" prefetch>
                 Open app
                 <ArrowRight className="size-4" />
-              </Button>
-            </Link>
+              </Link>
+</Button>
           </div>
         </div>
       </header>
@@ -186,11 +186,11 @@ export default function DownloadPage() {
                     </Link>
                   </Button>
                 )}
-                <Link href="/today/" prefetch>
-                  <Button variant="outline" size="lg" className="w-full sm:w-auto">
+                <Button asChild variant="outline" size="lg" className="w-full sm:w-auto">
+<Link href="/today/" prefetch>
                     Use in browser
-                  </Button>
-                </Link>
+                  </Link>
+</Button>
               </div>
 
               {install.installed || installed ? (

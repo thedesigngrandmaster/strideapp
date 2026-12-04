@@ -5,7 +5,7 @@ export const API_URL =
   import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
 
 export const DB_NAME = "strideapp";
-export const SEED_VERSION = "2";
+export const SEED_VERSION = "3";
 export const META_SEED_KEY = "seedVersion";
 export const META_LAST_SYNC = "lastSyncAt";
 export const META_INSTALL_DISMISSED = "installPromptDismissed";

@@ -85,7 +85,7 @@ export function QuizRunner({ quizId, onExit }: { quizId: string; onExit: () => v
           <XCircle className="mx-auto size-8 text-destructive" />
           <h2 className="mt-3 text-xl">That quiz is not in your library.</h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            It may have been removed when the demo data reset.
+            It may have been removed when the source or library was cleared.
           </p>
           <Button className="mt-5" onClick={onExit}>
             Back to quizzes
@@ -108,12 +108,12 @@ export function QuizRunner({ quizId, onExit }: { quizId: string; onExit: () => v
             <Button variant="outline" onClick={onExit}>
               Back to quizzes
             </Button>
-            <Link href="/ask/">
-              <Button>
+            <Button asChild >
+<Link href="/ask/">
                 <Sparkles className="size-4" />
                 Ask instead
-              </Button>
-            </Link>
+              </Link>
+</Button>
           </div>
         </CardContent>
       </Card>
@@ -510,12 +510,12 @@ function QuizResult({
         <Button variant="outline" onClick={onExit}>
           All quizzes
         </Button>
-        <Link href="/study/">
-          <Button>
+        <Button asChild >
+<Link href="/study/">
             Back to study path
             <ArrowRight className="size-4" />
-          </Button>
-        </Link>
+          </Link>
+</Button>
       </div>
     </div>
   );

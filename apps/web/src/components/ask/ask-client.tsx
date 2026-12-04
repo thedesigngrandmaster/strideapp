@@ -37,7 +37,7 @@ import { awardQuestionXp, saveAnswer } from "@/lib/db/repositories";
 import { isoNow, relativeTime } from "@/lib/date";
 import { useAnswerList } from "@/lib/hooks/use-data";
 import { useOnline } from "@/lib/hooks/use-online";
-import { SUGGESTED_QUESTIONS, answerFromLibrary } from "@/lib/study/local-answer";
+import { answerFromLibrary, suggestedQuestions } from "@/lib/study/local-answer";
 import type { Citation, StudyAnswer } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
 
@@ -67,6 +67,11 @@ export function AskClient() {
   const readyDocuments = useMemo(
     () => data?.documents.filter((document) => document.status === "ready") ?? [],
     [data?.documents],
+  );
+
+  const suggestions = useMemo(
+    () => suggestedQuestions(data?.chunks ?? [], readyDocuments, 6),
+    [data?.chunks, readyDocuments],
   );
 
   if (!data) {
@@ -184,7 +189,7 @@ export function AskClient() {
                   the exact page it used.
                 </p>
                 <div className="mt-5 space-y-2 text-left">
-                  {SUGGESTED_QUESTIONS.slice(0, 3).map((suggestion) => (
+                  {suggestions.slice(0, 3).map((suggestion) => (
                     <button
                       key={suggestion}
                       onClick={() => void askQuestion(suggestion)}
@@ -194,6 +199,14 @@ export function AskClient() {
                       <ArrowRight className="size-3.5 shrink-0" />
                     </button>
                   ))}
+                  {suggestions.length === 0 && (
+                    <Button asChild className="w-full">
+                      <Link href="/library/">
+                        <Library className="size-4" />
+                        {readyDocuments.length === 0 ? "Add your first source" : "Open library"}
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               </div>
             )}
@@ -273,12 +286,12 @@ export function AskClient() {
                 <Check className="size-3.5" />
                 Available offline
               </div>
-              <Link href="/library/">
-                <Button variant="outline" size="sm" className="w-full">
+              <Button asChild variant="outline" size="sm" className="w-full">
+                <Link href="/library/">
                   Manage library
                   <ArrowRight className="size-3.5" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </CardContent>
           </Card>
 
@@ -287,7 +300,7 @@ export function AskClient() {
               <CardTitle className="text-[17px]">Try asking</CardTitle>
             </CardHeader>
             <CardContent className="space-y-1.5">
-              {SUGGESTED_QUESTIONS.slice(3).map((suggestion) => (
+              {suggestions.slice(3).map((suggestion) => (
                 <button
                   key={suggestion}
                   onClick={() => void askQuestion(suggestion)}
@@ -296,6 +309,11 @@ export function AskClient() {
                   {suggestion}
                 </button>
               ))}
+              {suggestions.length <= 3 && (
+                <p className="px-2 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                  Add more sources and StrideApp will suggest questions from their headings.
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -344,12 +362,12 @@ export function AskClient() {
                 <DialogClose asChild>
                   <Button variant="outline">Close</Button>
                 </DialogClose>
-                <Link href="/library/">
-                  <Button>
+                <Button asChild>
+                  <Link href="/library/">
                     <BookOpen className="size-4" />
                     Open library
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
               </DialogFooter>
             </>
           )}

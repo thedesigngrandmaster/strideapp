@@ -62,6 +62,7 @@ export function StudyClient() {
   }
 
   const { path, topics } = data;
+  const needsSource = topics.length === 0;
   const steps = path?.steps ?? [];
   const done = steps.filter((step) => step.status === "done").length;
   const skipped = steps.filter((step) => step.status === "skipped").length;
@@ -126,18 +127,27 @@ export function StudyClient() {
         title="A plan that bends with you."
         description="Steps are ordered by weak spots, due reviews, and how much time you have. Skip or rebuild whenever life changes."
         action={
-          <>
-            <Button variant="outline" onClick={() => void regenerate()} disabled={regenerating}>
-              {regenerating ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-              Rebuild plan
+          needsSource ? (
+            <Button asChild>
+              <Link href="/library/">
+                <BookOpen className="size-4" />
+                Add a source
+              </Link>
             </Button>
-            <Link href="/quiz/">
-              <Button>
-                <ListChecks className="size-4" />
-                Browse quizzes
+          ) : (
+            <>
+              <Button variant="outline" onClick={() => void regenerate()} disabled={regenerating}>
+                {regenerating ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                Rebuild plan
               </Button>
-            </Link>
-          </>
+              <Button asChild>
+                <Link href="/quiz/">
+                  <ListChecks className="size-4" />
+                  Browse quizzes
+                </Link>
+              </Button>
+            </>
+          )
         }
       />
 
@@ -181,13 +191,26 @@ export function StudyClient() {
           {!path || steps.length === 0 ? (
             <EmptyState
               icon={Compass}
-              title="No study path yet"
-              description="Build a gentle plan from your topics, due reviews, and quiz history."
+              title={needsSource ? "Add a source to build a path" : "No study path yet"}
+              description={
+                needsSource
+                  ? "Upload notes, slides, or past questions — or paste a public link — and StrideApp will generate topics, quizzes, and a study path."
+                  : "Build a gentle plan from your topics, due reviews, and quiz history."
+              }
               action={
-                <Button onClick={() => void regenerate()} disabled={regenerating}>
-                  {regenerating ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                  Build my plan
-                </Button>
+                needsSource ? (
+                  <Button asChild>
+                    <Link href="/library/">
+                      <BookOpen className="size-4" />
+                      Add a source
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button onClick={() => void regenerate()} disabled={regenerating}>
+                    {regenerating ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                    Build my plan
+                  </Button>
+                )
               }
             />
           ) : (
@@ -243,12 +266,12 @@ export function StudyClient() {
 
                         {!isDone && !isSkipped && (
                           <div className="mt-3 flex flex-wrap items-center gap-2">
-                            <Link href={stepHref(step)}>
-                              <Button size="sm">
+                            <Button asChild size="sm">
+<Link href={stepHref(step)}>
                                 {step.type === "quiz" ? <ListChecks className="size-3.5" /> : <ArrowRight className="size-3.5" />}
                                 {step.type === "quiz" ? "Start quiz" : step.type === "ask" ? "Ask this" : "Start step"}
-                              </Button>
-                            </Link>
+                              </Link>
+</Button>
                             {step.type !== "quiz" && (
                               <Button
                                 variant="outline"
@@ -309,12 +332,12 @@ export function StudyClient() {
                   value={topic.mastery}
                 />
               ))}
-              <Link href="/progress/">
-                <Button variant="outline" size="sm" className="w-full">
+              <Button asChild variant="outline" size="sm" className="w-full">
+<Link href="/progress/">
                   See all mastery
                   <ChevronRight className="size-3.5" />
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
 
@@ -347,12 +370,12 @@ export function StudyClient() {
                 One step counts. If you only have five minutes, open the shortest step and stop
                 there. The plan will still be here tomorrow.
               </p>
-              <Link href="/ask/">
-                <Button variant="soft" size="sm" className="mt-3 w-full">
+              <Button asChild variant="soft" size="sm" className="mt-3 w-full">
+<Link href="/ask/">
                   <Sparkles className="size-3.5" />
                   Ask a quick question
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
         </aside>

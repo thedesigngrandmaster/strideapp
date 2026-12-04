@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Library,
   ListChecks,
   Play,
   Search,
@@ -94,6 +95,7 @@ export function QuizClient() {
   }
 
   const { quizzes, topics, attempts, questions } = data;
+  const noQuizzes = quizzes.length === 0;
   const totalQuestions = questions.length;
   const totalCorrect = attempts.reduce((sum, attempt) => sum + attempt.score, 0);
   const totalAnswered = attempts.reduce((sum, attempt) => sum + attempt.total, 0);
@@ -107,12 +109,12 @@ export function QuizClient() {
         title="Practice that actually moves the needle."
         description="Short, source-backed checks on the topics that need attention. Every explanation points back to your notes."
         action={
-          <Link href="/ask/">
-            <Button variant="outline">
-              <Sparkles className="size-4" />
-              Ask instead
-            </Button>
-          </Link>
+          <Button asChild variant="outline">
+            <Link href={noQuizzes ? "/library/" : "/ask/"}>
+              {noQuizzes ? <Library className="size-4" /> : <Sparkles className="size-4" />}
+              {noQuizzes ? "Add a source" : "Ask instead"}
+            </Link>
+          </Button>
         }
       />
 
@@ -180,20 +182,26 @@ export function QuizClient() {
                 <span className="mx-auto grid size-14 place-items-center rounded-3xl bg-primary-soft text-primary">
                   <ListChecks className="size-6" />
                 </span>
-                <h2 className="mt-4 text-xl">No quizzes match that.</h2>
+                <h2 className="mt-4 text-xl">
+                  {noQuizzes ? "Your first quiz comes from a source." : "No quizzes match that."}
+                </h2>
                 <p className="mx-auto mt-2 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
-                  Try a different filter, or ask the library to explain the topic first.
+                  {noQuizzes
+                    ? "Add a PDF, slide deck, or notes, and StrideApp will generate source-backed practice automatically."
+                    : "Try a different filter, or ask the library to explain the topic first."}
                 </p>
-                <div className="mt-5 flex justify-center gap-2">
-                  <Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); }}>
-                    Clear filters
-                  </Button>
-                  <Link href="/ask/">
-                    <Button>
-                      <Sparkles className="size-4" />
-                      Ask your library
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  {!noQuizzes && (
+                    <Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); }}>
+                      Clear filters
                     </Button>
-                  </Link>
+                  )}
+                  <Button asChild>
+                    <Link href={noQuizzes ? "/library/" : "/ask/"}>
+                      {noQuizzes ? <Library className="size-4" /> : <Sparkles className="size-4" />}
+                      {noQuizzes ? "Add a source" : "Ask your library"}
+                    </Link>
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -283,12 +291,12 @@ export function QuizClient() {
                 Each explanation links to the page it came from. If a document is still indexing,
                 its quiz will appear when the text is ready.
               </p>
-              <Link href="/library/">
-                <Button variant="outline" size="sm" className="mt-3 w-full">
+              <Button asChild variant="outline" size="sm" className="mt-3 w-full">
+<Link href="/library/">
                   Open library
                   <ArrowRight className="size-3.5" />
-                </Button>
-              </Link>
+                </Link>
+</Button>
             </CardContent>
           </Card>
         </aside>

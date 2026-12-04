@@ -30,7 +30,7 @@ export default function LoginPage() {
     }
   }, [auth.authenticated, auth.loading, auth.needsOnboarding, router]);
 
-  const noAccount = Boolean(auth.profile && !auth.profile.passwordHash);
+  const noAccount = Boolean(!auth.loading && !auth.profile?.passwordHash);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -60,9 +60,18 @@ export default function LoginPage() {
 
       <form onSubmit={submit} className="mt-6 space-y-4">
         {noAccount && (
-          <AuthNote>
-            No account exists on this device yet. Create one first, then connect Google Drive.
-          </AuthNote>
+          <div className="space-y-2">
+            <AuthNote>
+              No account is saved in this browser yet. Create one first — your library and progress
+              stay on this device.
+            </AuthNote>
+            <Button asChild variant="outline" className="w-full">
+              <Link href="/signup/">
+                Create an account
+                <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </div>
         )}
         {error && <AuthError>{error}</AuthError>}
 
@@ -98,9 +107,9 @@ export default function LoginPage() {
           </div>
         </AuthField>
 
-        <Button type="submit" className="w-full" disabled={busy || noAccount}>
+        <Button type="submit" className="w-full" disabled={busy} aria-busy={busy}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />}
-          Sign in
+          {busy ? "Signing in…" : "Sign in"}
           {!busy && <ArrowRight className="size-4" />}
         </Button>
       </form>
@@ -113,7 +122,8 @@ export default function LoginPage() {
           </Link>
         </p>
         <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-          Google Drive is connected only after sign-in, from Settings. Drive access is read-only.
+          Public Drive links can be indexed from the Library. Optional folder sync is configured
+          after sign-in in Settings.
         </p>
       </div>
     </div>

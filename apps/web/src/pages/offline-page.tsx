@@ -24,12 +24,12 @@ export default function OfflinePage() {
             <RefreshCw className="size-4" />
             Try again
           </Button>
-          <Link href="/today/">
-            <Button variant="outline">
+          <Button asChild variant="outline">
+<Link href="/today/">
               Open saved app
               <ArrowRight className="size-4" />
-            </Button>
-          </Link>
+            </Link>
+</Button>
         </div>
         <p className="mt-6 text-[11px] text-muted-foreground">
           New Drive documents will index when you reconnect.

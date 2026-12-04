@@ -191,13 +191,13 @@ export default function SignupPage() {
           If you do not remember the password, clear local data from a signed-in session or use a
           different browser profile.
         </AuthNote>
-        <Link href="/login/" className="mt-5 block">
-          <Button className="w-full">
+        <Button asChild className="w-full">
+<Link href="/login/" className="mt-5 block">
             <Lock className="size-4" />
             Go to sign in
             <ArrowRight className="size-4" />
-          </Button>
-        </Link>
+          </Link>
+</Button>
       </div>
     );
   }

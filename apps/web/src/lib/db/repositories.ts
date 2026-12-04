@@ -519,7 +519,6 @@ export function defaultProfile(partial: Partial<Profile> = {}): Profile {
     reminderHour: 19,
     createdAt: isoNow(),
     onboarded: false,
-    demoMode: true,
     backendUrl: "",
     aiMode: "local",
     storagePersisted: false,

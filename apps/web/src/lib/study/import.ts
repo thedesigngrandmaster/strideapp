@@ -1,0 +1,246 @@
+import { isoNow } from "@/lib/date";
+import { db } from "@/lib/db/database";
+import { regeneratePath } from "@/lib/db/repositories";
+import {
+  ExtractError,
+  extractFile,
+  extractLink,
+  type ExtractedPage,
+  type ExtractedSource,
+} from "@/lib/documents/extract";
+import { generateQuizForDocument, generateTopicForDocument } from "@/lib/study/generate";
+import type { Chunk, StudyDocument, Topic } from "@/lib/types";
+import { uid } from "@/lib/utils";
+
+const ACCENTS: StudyDocument["accent"][] = ["mint", "butter", "lavender", "coral"];
+
+function splitPageText(text: string, maxLength = 1300): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLength) return [clean];
+
+  const parts: string[] = [];
+  const sentences = clean.split(/(?<=[.!?])\s+/);
+  let current = "";
+
+  for (const sentence of sentences) {
+    if (current && current.length + sentence.length + 1 > maxLength) {
+      parts.push(current.trim());
+      current = "";
+    }
+    current += `${sentence} `;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+export function chunksFromPages(documentId: string, pages: ExtractedPage[]): Chunk[] {
+  const chunks: Chunk[] = [];
+  for (const page of pages) {
+    for (const [index, text] of splitPageText(page.text).entries()) {
+      chunks.push({
+        id: uid(`chunk_${documentId}_${page.page}_${index}`),
+        documentId,
+        page: page.page,
+        heading: page.heading || `Page ${page.page}`,
+        text,
+      });
+    }
+  }
+  return chunks;
+}
+
+async function nextAccent(): Promise<StudyDocument["accent"]> {
+  const count = await db.documents.count();
+  return ACCENTS[count % ACCENTS.length];
+}
+
+async function createShell(input: {
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  folder: string;
+  tags: string[];
+  sourceUrl?: string;
+  sourceKind: "upload" | "link";
+}): Promise<StudyDocument> {
+  const document: StudyDocument = {
+    id: uid("doc"),
+    name: input.name,
+    mimeType: input.mimeType,
+    folder: input.folder,
+    sizeBytes: input.sizeBytes,
+    modifiedAt: input.modifiedAt,
+    pageCount: 0,
+    status: "indexing",
+    progress: 12,
+    tags: input.tags,
+    pinned: false,
+    sourceUrl: input.sourceUrl,
+    sourceKind: input.sourceKind,
+    accent: await nextAccent(),
+  };
+  await db.documents.put(document);
+  return document;
+}
+
+async function findOrCreateTopic(document: StudyDocument): Promise<Topic> {
+  const name = document.name.replace(/\.[a-z0-9]+$/i, "").trim() || "Untitled source";
+  const existing = await db.topics.where("name").equals(name).first();
+  if (existing) {
+    const documentIds = Array.from(new Set([...existing.documentIds, document.id]));
+    const updated = { ...existing, documentIds };
+    await db.topics.put(updated);
+    return updated;
+  }
+
+  const topic = generateTopicForDocument(document, await db.topics.count());
+  await db.topics.put(topic);
+  return topic;
+}
+
+async function indexExtracted(
+  document: StudyDocument,
+  source: ExtractedSource,
+): Promise<StudyDocument> {
+  const chunks = chunksFromPages(document.id, source.pages);
+  if (chunks.length === 0) {
+    throw new ExtractError("No readable text was found in this source.");
+  }
+
+  const readyDocument: StudyDocument = {
+    ...document,
+    name: source.name || document.name,
+    mimeType: source.mimeType || document.mimeType,
+    folder: source.folder,
+    sizeBytes: source.sizeBytes,
+    pageCount: source.pageCount,
+    status: "ready",
+    progress: 100,
+    tags: source.tags.length > 0 ? source.tags : document.tags,
+    lastIndexedAt: isoNow(),
+    error: undefined,
+  };
+
+  await db.transaction(
+    "rw",
+    [db.documents, db.chunks, db.topics, db.quizzes, db.questions],
+    async () => {
+      await db.documents.put(readyDocument);
+      await db.chunks.bulkPut(chunks);
+
+      const topic = await findOrCreateTopic(readyDocument);
+      const generated = generateQuizForDocument(readyDocument, chunks, topic);
+      if (generated) {
+        await db.quizzes.put(generated.quiz);
+        await db.questions.bulkPut(generated.questions);
+      }
+    },
+  );
+
+  await regeneratePath();
+  return readyDocument;
+}
+
+async function markFailed(document: StudyDocument, error: unknown): Promise<void> {
+  const message =
+    error instanceof ExtractError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "StrideApp could not read this source.";
+  await db.documents.update(document.id, {
+    status: "error",
+    progress: 0,
+    error: message,
+  });
+}
+
+export async function importFile(file: File): Promise<StudyDocument> {
+  const document = await createShell({
+    name: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    modifiedAt: new Date(file.lastModified || Date.now()).toISOString(),
+    folder: "Uploads",
+    tags: [],
+    sourceKind: "upload",
+  });
+
+  try {
+    await db.documents.update(document.id, { progress: 30 });
+    const extracted = await extractFile(file);
+    await db.documents.update(document.id, { progress: 72 });
+    return await indexExtracted(document, extracted);
+  } catch (error) {
+    await markFailed(document, error);
+    throw error;
+  }
+}
+
+export async function importLink(url: string): Promise<StudyDocument> {
+  const document = await createShell({
+    name: "Linked source",
+    mimeType: "",
+    sizeBytes: 0,
+    modifiedAt: isoNow(),
+    folder: "Linked sources",
+    tags: ["Link"],
+    sourceUrl: url.trim(),
+    sourceKind: "link",
+  });
+
+  try {
+    await db.documents.update(document.id, { progress: 30 });
+    const extracted = await extractLink(url);
+    await db.documents.update(document.id, { progress: 72 });
+    return await indexExtracted(document, extracted);
+  } catch (error) {
+    await markFailed(document, error);
+    throw error;
+  }
+}
+
+export async function deleteDocumentAndData(documentId: string): Promise<void> {
+  const documentQuizzes = await db.quizzes.toArray();
+  const quizIds = documentQuizzes
+    .filter((quiz) => quiz.documentId === documentId)
+    .map((quiz) => quiz.id);
+
+  const topics = await db.topics.toArray();
+  const relatedTopics = topics.filter((topic) => topic.documentIds.includes(documentId));
+  const removedTopicNames = relatedTopics
+    .filter((topic) => topic.documentIds.length <= 1)
+    .map((topic) => topic.name);
+
+  const topicQuizIds = documentQuizzes
+    .filter((quiz) => removedTopicNames.includes(quiz.topic))
+    .map((quiz) => quiz.id);
+  const allQuizIds = Array.from(new Set([...quizIds, ...topicQuizIds]));
+
+  await db.transaction(
+    "rw",
+    [db.documents, db.chunks, db.quizzes, db.questions, db.topics, db.paths],
+    async () => {
+      await db.documents.delete(documentId);
+      await db.chunks.where("documentId").equals(documentId).delete();
+      if (allQuizIds.length > 0) {
+        await db.quizzes.bulkDelete(allQuizIds);
+        await db.questions.where("quizId").anyOf(allQuizIds).delete();
+      }
+      for (const topic of relatedTopics) {
+        if (topic.documentIds.length <= 1) {
+          await db.topics.delete(topic.id);
+        } else {
+          await db.topics.put({
+            ...topic,
+            documentIds: topic.documentIds.filter((id) => id !== documentId),
+          });
+        }
+      }
+    },
+  );
+
+  await regeneratePath();
+}

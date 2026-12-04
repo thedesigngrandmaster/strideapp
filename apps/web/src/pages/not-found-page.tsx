@@ -91,19 +91,19 @@ export default function NotFound() {
         </p>
 
         <div className="mt-7 flex w-full flex-col justify-center gap-2 sm:w-auto sm:flex-row">
-          <Link href="/today/" prefetch>
-            <Button className="w-full sm:w-auto">
+          <Button asChild className="w-full sm:w-auto">
+<Link href="/today/" prefetch>
               <House className="size-4" />
               Go to today
               <ArrowRight className="size-4" />
-            </Button>
-          </Link>
-          <Link href="/ask/" prefetch>
-            <Button variant="outline" className="w-full sm:w-auto">
+            </Link>
+</Button>
+          <Button asChild variant="outline" className="w-full sm:w-auto">
+<Link href="/ask/" prefetch>
               <Sparkles className="size-4" />
               Ask your library
-            </Button>
-          </Link>
+            </Link>
+</Button>
         </div>
 
         <div className="mt-12 w-full max-w-xl">
