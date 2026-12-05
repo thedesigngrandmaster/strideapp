@@ -4,6 +4,7 @@ import { Link } from "@/lib/router";
 import { useRouter } from "@/lib/router";
 import { ArrowRight, Loader2, Lock, Mail, ShieldCheck } from "@/components/icons";
 import { AuthError, AuthField, AuthNote } from "@/components/auth/auth-field";
+import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { signIn } from "@/lib/auth";
@@ -55,10 +56,27 @@ export default function LoginPage() {
       </div>
       <h1 className="mt-2 text-[30px] leading-[1.05] sm:text-[34px]">Sign in to your study space.</h1>
       <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-        Your library, saved answers, and progress are waiting on this device.
+        Your library, saved answers, and progress are waiting on this device. A Stride
+        Cloud account works on every device.
       </p>
 
-      <form onSubmit={submit} className="mt-6 space-y-4">
+      <div className="mt-6 space-y-3">
+        <GoogleAuthButton label="Sign in with Google" />
+        <p className="text-center text-[10.5px] leading-relaxed text-muted-foreground">
+          Google sign-in creates a Stride Cloud account if you are new, and connects
+          read-only Google Drive access.
+        </p>
+      </div>
+
+      <div className="mt-5 flex items-center gap-3" aria-hidden="true">
+        <span className="h-px flex-1 bg-border" />
+        <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          or use email
+        </span>
+        <span className="h-px flex-1 bg-border" />
+      </div>
+
+      <form onSubmit={submit} className="mt-5 space-y-4">
         {noAccount && (
           <div className="space-y-2">
             <AuthNote>

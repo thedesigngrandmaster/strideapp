@@ -30,6 +30,7 @@ export interface Profile {
   preferredEmail?: EmailPreference;
   passwordHash?: string;
   passwordSalt?: string;
+  cloudAccount?: boolean;
   xp: number;
   streak: number;
   longestStreak: number;
@@ -64,7 +65,7 @@ export interface StudyDocument {
   lastIndexedAt?: string;
   error?: string;
   sourceUrl?: string;
-  sourceKind?: "upload" | "link";
+  sourceKind?: "upload" | "link" | "drive";
   accent: "mint" | "butter" | "lavender" | "coral";
 }
 
@@ -205,9 +206,27 @@ export interface ServerStatus {
   ok: boolean;
   version?: string;
   driveConnected?: boolean;
+  hasPassword?: boolean;
   user?: { id: string; name: string; email: string; picture?: string };
   lastSyncAt?: string;
   error?: string;
+}
+
+export interface ServerConfig {
+  version: string;
+  accounts: boolean;
+  googleDrive: {
+    configured: boolean;
+    redirectUri: string;
+  };
+  maxDriveBytes: number;
+  devAuth: boolean;
+}
+
+export interface CloudSnapshotMeta {
+  exists: boolean;
+  updatedAt?: string;
+  bytes: number;
 }
 
 export interface AskRequest {

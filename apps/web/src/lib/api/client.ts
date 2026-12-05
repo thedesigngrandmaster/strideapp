@@ -1,11 +1,14 @@
 import type {
   AskRequest,
   AskResponse,
+  CloudSnapshotMeta,
   Quiz,
   QuizGenerationRequest,
   QuizQuestion,
+  ServerConfig,
   ServerStatus,
 } from "@/lib/types";
+import type { DriveFile } from "@/lib/drive/google-drive";
 
 export class ApiError extends Error {
   status: number;
@@ -24,12 +27,12 @@ export function apiBase(override?: string): string {
   return base.replace(/\/$/, "");
 }
 
-async function request<T>(
+async function rawRequest(
   base: string,
   path: string,
   init: RequestInit = {},
   timeoutMs = 20_000,
-): Promise<T> {
+): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -55,9 +58,7 @@ async function request<T>(
       }
       throw new ApiError(message, response.status, code);
     }
-
-    if (response.status === 204) return undefined as T;
-    return (await response.json()) as T;
+    return response;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -73,6 +74,68 @@ async function request<T>(
   }
 }
 
+async function request<T>(
+  base: string,
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 20_000,
+): Promise<T> {
+  const response = await rawRequest(base, path, init, timeoutMs);
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+function filenameFromResponse(response: Response): string | null {
+  const encodedName = response.headers.get("x-drive-name");
+  if (encodedName) {
+    try {
+      return decodeURIComponent(encodedName);
+    } catch {
+      return encodedName;
+    }
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const extended = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (extended) {
+    try {
+      return decodeURIComponent(extended);
+    } catch {
+      return extended;
+    }
+  }
+  const simple = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+  return simple ?? null;
+}
+
+interface DriveListResponse {
+  files: Array<Omit<DriveFile, "size"> & { size?: string | number }>;
+  nextPageToken?: string;
+}
+
+function normalizeDriveFile(
+  file: Omit<DriveFile, "size"> & { size?: string | number },
+): DriveFile {
+  const parsedSize =
+    typeof file.size === "string" ? Number(file.size) : file.size;
+  return {
+    ...file,
+    size: Number.isFinite(parsedSize) ? parsedSize : undefined,
+  };
+}
+
+export interface DriveDownloadResult {
+  blob: Blob;
+  filename: string;
+  mimeType: string;
+  driveMimeType: string;
+}
+
+export interface CloudCredentials {
+  email: string;
+  password: string;
+  name?: string;
+}
+
 export const api = {
   health(base?: string): Promise<{ status: string; version?: string }> {
     return request(apiBase(base), "/healthz", { method: "GET" }, 5_000);
@@ -80,6 +143,95 @@ export const api = {
 
   me(base?: string): Promise<ServerStatus> {
     return request(apiBase(base), "/v1/me", { method: "GET" }, 8_000);
+  },
+
+  config(base?: string): Promise<ServerConfig> {
+    return request(apiBase(base), "/v1/config", { method: "GET" }, 8_000);
+  },
+
+  register(base: string | undefined, credentials: CloudCredentials): Promise<ServerStatus> {
+    return request(apiBase(base), "/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }, 20_000);
+  },
+
+  login(base: string | undefined, credentials: CloudCredentials): Promise<ServerStatus> {
+    return request(apiBase(base), "/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }, 20_000);
+  },
+
+  async logout(base?: string): Promise<void> {
+    await request(apiBase(base), "/v1/auth/logout", { method: "POST" }, 8_000);
+  },
+
+  driveList(
+    base: string | undefined,
+    folderId: string,
+    pageToken?: string,
+  ): Promise<{ files: DriveFile[]; nextPageToken?: string }> {
+    const query = new URLSearchParams({ folderId });
+    if (pageToken) query.set("pageToken", pageToken);
+    return request<DriveListResponse>(
+      apiBase(base),
+      `/v1/drive/files?${query.toString()}`,
+      { method: "GET" },
+      30_000,
+    ).then((payload) => ({
+      files: (payload.files ?? []).map(normalizeDriveFile),
+      nextPageToken: payload.nextPageToken,
+    }));
+  },
+
+  driveFile(base: string | undefined, fileId: string): Promise<DriveFile> {
+    return request<Omit<DriveFile, "size"> & { size?: string | number }>(
+      apiBase(base),
+      `/v1/drive/files/${encodeURIComponent(fileId)}`,
+      { method: "GET" },
+      20_000,
+    ).then(normalizeDriveFile);
+  },
+
+  async driveContent(
+    base: string | undefined,
+    fileId: string,
+  ): Promise<DriveDownloadResult> {
+    const response = await rawRequest(
+      apiBase(base),
+      `/v1/drive/files/${encodeURIComponent(fileId)}/content`,
+      { method: "GET" },
+      120_000,
+    );
+    const blob = await response.blob();
+    const mimeType =
+      response.headers.get("content-type") || blob.type || "application/octet-stream";
+    const driveMimeType = response.headers.get("x-drive-mime-type") ?? mimeType;
+    const filename = filenameFromResponse(response) ?? `${fileId}.bin`;
+    return { blob, filename, mimeType, driveMimeType };
+  },
+
+  snapshotMeta(base?: string): Promise<CloudSnapshotMeta> {
+    return request(apiBase(base), "/v1/sync/snapshot/meta", { method: "GET" }, 20_000);
+  },
+
+  saveSnapshot(
+    base: string | undefined,
+    payload: unknown,
+  ): Promise<{ ok: boolean; meta: CloudSnapshotMeta }> {
+    return request(apiBase(base), "/v1/sync/snapshot", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }, 90_000);
+  },
+
+  getSnapshot(base?: string): Promise<unknown> {
+    return request(apiBase(base), "/v1/sync/snapshot", { method: "GET" }, 90_000);
+  },
+
+  disconnectDrive(base?: string): Promise<{ ok: boolean; connected: boolean }> {
+    return request(apiBase(base), "/v1/drive/disconnect", { method: "POST" }, 20_000);
   },
 
   async ask(base: string | undefined, payload: AskRequest): Promise<AskResponse> {

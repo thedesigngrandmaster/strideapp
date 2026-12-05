@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "@/lib/router";
+import { Link, useRouter, useSearchParams } from "@/lib/router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
 import {
@@ -26,6 +26,7 @@ import {
   WifiOff,
 } from "@/components/icons";
 import { AddSourceDialog, type SourceMode } from "@/components/library/add-source-dialog";
+import { DriveImportDialog } from "@/components/library/drive-import-dialog";
 import { FlashcardsDialog } from "@/components/library/flashcards-dialog";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -43,7 +44,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api/client";
 import { db } from "@/lib/db/database";
 import { toggleDocumentPin } from "@/lib/db/repositories";
 import { relativeTime } from "@/lib/date";
@@ -52,7 +52,7 @@ import { useBackend } from "@/lib/hooks/use-backend";
 import { useOnline } from "@/lib/hooks/use-online";
 import { deleteDocumentAndData } from "@/lib/study/import";
 import type { Chunk, DocumentStatus, StudyDocument } from "@/lib/types";
-import { cn, formatBytes, pluralize, truncate } from "@/lib/utils";
+import { cn, formatBytes, truncate } from "@/lib/utils";
 
 type Filter = "all" | "ready" | "indexing" | "pinned";
 
@@ -90,8 +90,9 @@ export function LibraryClient() {
   const [sourceOpen, setSourceOpen] = useState(false);
   const [sourceMode, setSourceMode] = useState<SourceMode>("file");
   const [flashcardsOpen, setFlashcardsOpen] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [driveOpen, setDriveOpen] = useState(false);
   const searchParams = useSearchParams();
+  const router = useRouter();
   const backend = useBackend(data?.profile?.backendUrl);
 
   useEffect(() => {
@@ -100,6 +101,25 @@ export function LibraryClient() {
       setSourceOpen(true);
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    const drive = searchParams.get("drive");
+    if (!drive) return;
+    setDriveOpen(true);
+    if (drive === "connected") {
+      toast("Google Drive connected", {
+        description: "Browse a folder and choose the documents to import.",
+      });
+    } else if (drive === "error") {
+      toast.error("Google Drive connection failed", {
+        description:
+          searchParams.get("message") ??
+          "Check the OAuth client, redirect URI, and Drive API settings.",
+      });
+    }
+    void backend.refresh();
+    router.replace("/library");
+  }, [backend.refresh, router, searchParams]);
 
   const selectedChunks = useLiveQuery<Chunk[]>(
     async () =>
@@ -155,48 +175,8 @@ export function LibraryClient() {
     setSourceOpen(true);
   };
 
-  const connectDrive = () => {
-    if (!backend.reachable) {
-      // Without a configured OAuth backend, the honest fallback is a public
-      // Drive file link. It still lets the learner index a real source.
-      openSource("link");
-      return;
-    }
-    const redirect = `${window.location.origin}/library/`;
-    window.location.href = `${backend.base}/v1/auth/google/start?redirect=${encodeURIComponent(redirect)}`;
-  };
-
-  const syncNow = async () => {
-    if (!online) {
-      toast("You are offline", {
-        description: "Your cached library is available. New Drive files will sync when you reconnect.",
-      });
-      return;
-    }
-    if (!backend.connected) {
-      connectDrive();
-      return;
-    }
-    if (!profile?.driveFolderId) {
-      toast("Choose a Drive folder first", {
-        description: "Add the folder ID in Settings → Google Drive & sync.",
-      });
-      return;
-    }
-    setSyncing(true);
-    try {
-      const result = await api.syncDrive(profile.backendUrl, profile.driveFolderId);
-      toast(`Queued ${pluralize(result.queued, "file")} for indexing`, {
-        description: "Text extraction runs in the background. Originals stay in Drive.",
-      });
-      await backend.refresh();
-    } catch (error) {
-      toast("Could not start the Drive sync", {
-        description: error instanceof Error ? error.message : "Check the API connection.",
-      });
-    } finally {
-      setSyncing(false);
-    }
+  const openDrive = () => {
+    setDriveOpen(true);
   };
 
   return (
@@ -207,15 +187,9 @@ export function LibraryClient() {
         description="Upload a PDF, past question, slide deck, or set of notes. StrideApp extracts the text on this device so every answer, quiz, and flashcard stays grounded in your material."
         action={
           <>
-            {backend.connected && (
-              <Button variant="outline" onClick={() => void syncNow()} disabled={syncing}>
-                {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                Sync Drive
-              </Button>
-            )}
-            <Button variant="outline" onClick={connectDrive}>
+            <Button variant="outline" onClick={openDrive}>
               <Cloud className="size-4" />
-              {backend.connected ? "Drive connected" : "Drive link"}
+              {backend.connected ? "Import from Drive" : "Google Drive"}
             </Button>
             <Button onClick={() => openSource("file")}>
               <Plus className="size-4" />
@@ -298,6 +272,10 @@ export function LibraryClient() {
               <Button variant="outline" onClick={() => openSource("link")}>
                 <LinkIcon className="size-4" />
                 Paste a link
+              </Button>
+              <Button variant="outline" onClick={openDrive}>
+                <Cloud className="size-4" />
+                Import from Drive
               </Button>
               <Button onClick={() => openSource("file")}>
                 <Plus className="size-4" />
@@ -502,6 +480,12 @@ export function LibraryClient() {
         open={sourceOpen}
         onOpenChange={setSourceOpen}
         initialMode={sourceMode}
+      />
+      <DriveImportDialog
+        open={driveOpen}
+        onOpenChange={setDriveOpen}
+        backend={backend}
+        lastFolderId={profile?.driveFolderId}
       />
       <FlashcardsDialog
         open={flashcardsOpen}

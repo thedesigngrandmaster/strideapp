@@ -20,6 +20,8 @@ import {
   KeyRound,
   LinkIcon,
   Loader2,
+  Lock,
+  LogOut,
   Mail,
   RefreshCw,
   RotateCcw,
@@ -53,7 +55,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { api, apiBase } from "@/lib/api/client";
+import { api, ApiError, apiBase } from "@/lib/api/client";
 import { db } from "@/lib/db/database";
 import {
   exportAllData,
@@ -76,7 +78,7 @@ import {
   requestNotificationPermission,
   sendTestNotification,
 } from "@/lib/notifications";
-import type { Profile } from "@/lib/types";
+import type { CloudSnapshotMeta, Profile } from "@/lib/types";
 import { cn, downloadJson, formatBytes } from "@/lib/utils";
 
 const GITHUB_URL = import.meta.env.VITE_GITHUB_URL || "https://github.com/thedesigngrandmaster/strideapp";
@@ -135,12 +137,20 @@ export function SettingsClient() {
   const [form, setForm] = useState<SettingsForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof getStorageEstimate>>>(null);
   const [lastSync, setLastSync] = useState<string | undefined>();
-  const [confirm, setConfirm] = useState<"library" | "clear" | null>(null);
+  const [confirm, setConfirm] = useState<"library" | "clear" | "restore" | null>(null);
   const [resetting, setResetting] = useState(false);
+  const [cloudMode, setCloudMode] = useState<"signup" | "signin">("signup");
+  const [cloudName, setCloudName] = useState("");
+  const [cloudEmail, setCloudEmail] = useState("");
+  const [cloudPassword, setCloudPassword] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [snapshotMeta, setSnapshotMeta] = useState<CloudSnapshotMeta | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const outbox = useLiveQuery(() => db.outbox.count(), []);
 
@@ -186,6 +196,44 @@ export function SettingsClient() {
     void getStorageEstimate().then(setStorage);
     void getMeta(META_LAST_SYNC).then(setLastSync);
   }, []);
+
+  useEffect(() => {
+    if (!backend.signedIn) {
+      setSnapshotMeta(null);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .snapshotMeta(backend.base)
+      .then((meta) => {
+        if (!cancelled) setSnapshotMeta(meta);
+      })
+      .catch(() => {
+        if (!cancelled) setSnapshotMeta(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backend.base, backend.signedIn, backend.server?.user?.email]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("drive");
+    if (!status) return;
+    if (status === "connected") {
+      toast("Google Drive connected", {
+        description: "Your Stride Cloud account is ready on this device.",
+      });
+    } else if (status === "error") {
+      toast.error("Google connection failed", {
+        description:
+          params.get("message") ??
+          "Check the OAuth client, redirect URI, and Google Drive API.",
+      });
+    }
+    window.history.replaceState({}, "", "/settings");
+    void backend.refresh();
+  }, [backend.refresh]);
 
   if (!profile) {
     return (
@@ -310,39 +358,136 @@ export function SettingsClient() {
     }
   };
 
-  const connectDrive = () => {
+  const startGoogle = () => {
     const base = apiBase(form.backendUrl);
-    if (!backend.reachable && !form.backendUrl) {
-      // Public Drive links work without an OAuth backend. Send the learner to
-      // the library importer instead of dead-ending on a setup screen.
-      window.location.href = "/library/?add=link";
+    if (!backend.reachable) {
+      toast("The Stride API is offline", {
+        description: "Set the API URL below, save, and test the connection first.",
+      });
       return;
     }
+    if (backend.config && !backend.config.googleDrive.configured) {
+      toast("Google sign-in is not configured", {
+        description:
+          "Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URL on the API.",
+      });
+      return;
+    }
+    const target = `${window.location.origin}/settings`;
     window.location.href = `${base}/v1/auth/google/start?redirect=${encodeURIComponent(
-      `${window.location.origin}/settings/`,
+      target,
     )}`;
   };
 
-  const syncDrive = async () => {
-    const folderId = parseDriveFolderId(form.driveFolderId);
-    if (!folderId) {
-      toast("Add a Drive folder first", {
-        description: "Paste the folder link or ID, then save.",
-      });
+  const submitCloud = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setCloudError(null);
+    if (!isEmail(cloudEmail)) {
+      setCloudError("Enter a valid email address.");
       return;
     }
-    setSyncing(true);
+    if (cloudPassword.length < 8) {
+      setCloudError("Use at least 8 characters for your password.");
+      return;
+    }
+    if (!backend.reachable) {
+      setCloudError("The Stride API is offline. Add its URL above and test the connection.");
+      return;
+    }
+
+    setCloudBusy(true);
+    const base = apiBase(form.backendUrl);
     try {
-      const result = await api.syncDrive(form.backendUrl, folderId);
-      toast(`Queued ${result.queued} file${result.queued === 1 ? "" : "s"}`, {
-        description: "Text extraction runs through the connected API. Originals stay in Drive.",
+      if (cloudMode === "signup") {
+        await api.register(base, {
+          email: cloudEmail.trim(),
+          password: cloudPassword,
+          name: cloudName.trim(),
+        });
+      } else {
+        await api.login(base, {
+          email: cloudEmail.trim(),
+          password: cloudPassword,
+        });
+      }
+      const nextBackendUrl = form.backendUrl.trim().replace(/\/$/, "");
+      if ((profile.backendUrl || "") !== nextBackendUrl) {
+        await updateProfile({ backendUrl: nextBackendUrl });
+      }
+      setCloudPassword("");
+      await backend.refresh();
+      toast(cloudMode === "signup" ? "Cloud account created" : "Signed in to Stride Cloud", {
+        description: "Back up this device, then restore the snapshot on another device.",
       });
     } catch (error) {
-      toast("Could not start the sync", {
-        description: error instanceof Error ? error.message : "Check the API and Drive connection.",
+      setCloudError(
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Could not complete that request.",
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const signOutCloud = async () => {
+    try {
+      await api.logout(backend.base);
+      await backend.refresh();
+      toast("Signed out of Stride Cloud", {
+        description: "Your local library is still on this device.",
+      });
+    } catch (error) {
+      toast("Could not sign out", {
+        description: error instanceof Error ? error.message : "Try again.",
+      });
+    }
+  };
+
+  const backupNow = async () => {
+    if (!backend.signedIn) {
+      toast("Sign in to Stride Cloud first");
+      return;
+    }
+    setBackingUp(true);
+    try {
+      const payload = await exportAllData();
+      const result = await api.saveSnapshot(backend.base, payload);
+      setSnapshotMeta(result.meta);
+      toast("Cloud backup saved", {
+        description: `${formatBytes(result.meta.bytes)} from this device.`,
+      });
+    } catch (error) {
+      toast("Could not back up this device", {
+        description: error instanceof Error ? error.message : "Try again.",
       });
     } finally {
-      setSyncing(false);
+      setBackingUp(false);
+    }
+  };
+
+  const restoreSnapshot = async () => {
+    if (!backend.signedIn) {
+      toast("Sign in to Stride Cloud first");
+      return;
+    }
+    setRestoring(true);
+    try {
+      const payload = await api.getSnapshot(backend.base);
+      if (!payload || typeof payload !== "object") {
+        throw new Error("The cloud backup is empty.");
+      }
+      await importAllData(payload as Record<string, unknown>);
+      toast("Cloud backup restored", { description: "Reloading your study space…" });
+      window.setTimeout(() => window.location.reload(), 800);
+    } catch (error) {
+      toast("Could not restore the backup", {
+        description: error instanceof Error ? error.message : "Try again.",
+      });
+      setRestoring(false);
+      setConfirm(null);
     }
   };
 
@@ -593,6 +738,238 @@ export function SettingsClient() {
             </CardContent>
           </Card>
 
+          <Card id="account">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-[19px]">
+                <Cloud className="size-4 text-primary" />
+                Stride Cloud account
+              </CardTitle>
+              <p className="text-[12px] text-muted-foreground">
+                Optional. Use the same account on Android, iPhone, macOS, Linux, or any
+                browser. Local study stays offline until you back it up.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!backend.reachable ? (
+                <div className="rounded-2xl border border-border p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className="gap-1.5">
+                      <WifiOff className="size-3" />
+                      API offline
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground">
+                      Set the Go API URL below, then test it.
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                    Cloud accounts and Google Drive need the Go API. Local uploads, answers,
+                    quizzes, and progress still work without it.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void testBackend()}
+                      disabled={testing}
+                    >
+                      {testing ? <Loader2 className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
+                      Test API
+                    </Button>
+                    <Button variant="ghost" size="sm" asChild>
+                      <a href="#drive">Set API URL</a>
+                    </Button>
+                  </div>
+                </div>
+              ) : !backend.signedIn ? (
+                <>
+                  <div className="rounded-2xl bg-primary-soft/40 p-4">
+                    <p className="font-display text-[14px]">Create or sign in with Google</p>
+                    <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                      One step creates your Stride Cloud account, signs you in, and connects
+                      read-only Google Drive.
+                    </p>
+                    <Button
+                      className="mt-3 w-full sm:w-auto"
+                      onClick={startGoogle}
+                      disabled={Boolean(
+                        backend.config && !backend.config.googleDrive.configured,
+                      )}
+                    >
+                      <Cloud className="size-4" />
+                      Continue with Google
+                    </Button>
+                    {backend.config && !backend.config.googleDrive.configured && (
+                      <p className="mt-2 text-[10px] leading-relaxed text-[#6b5312]">
+                        Google OAuth is not configured on this API yet. Add GOOGLE_CLIENT_ID,
+                        GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URL.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3" aria-hidden="true">
+                    <span className="h-px flex-1 bg-border" />
+                    <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                      or use email
+                    </span>
+                    <span className="h-px flex-1 bg-border" />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-muted/60 p-1">
+                    {[
+                      { value: "signup" as const, label: "Create account" },
+                      { value: "signin" as const, label: "Sign in" },
+                    ].map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => {
+                          setCloudMode(option.value);
+                          setCloudError(null);
+                        }}
+                        className={cn(
+                          "rounded-xl px-3 py-2 text-[11.5px] font-medium transition-colors",
+                          cloudMode === option.value
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form onSubmit={submitCloud} className="space-y-3">
+                    {cloudMode === "signup" && (
+                      <div className="relative">
+                        <User className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          value={cloudName}
+                          onChange={(event) => setCloudName(event.target.value)}
+                          autoComplete="name"
+                          placeholder="Your name"
+                          className="pl-10"
+                        />
+                      </div>
+                    )}
+                    <div className="relative">
+                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        type="email"
+                        value={cloudEmail}
+                        onChange={(event) => setCloudEmail(event.target.value)}
+                        autoComplete="email"
+                        placeholder="you@example.com"
+                        className="pl-10"
+                        required
+                      />
+                    </div>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        type="password"
+                        value={cloudPassword}
+                        onChange={(event) => setCloudPassword(event.target.value)}
+                        autoComplete={cloudMode === "signup" ? "new-password" : "current-password"}
+                        placeholder="At least 8 characters"
+                        className="pl-10"
+                        required
+                      />
+                    </div>
+                    {cloudError && (
+                      <p className="rounded-2xl border border-[#e8c9c1] bg-coral-soft/70 p-3 text-[11px] leading-relaxed text-destructive">
+                        {cloudError}
+                      </p>
+                    )}
+                    <Button type="submit" className="w-full" disabled={cloudBusy}>
+                      {cloudBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : cloudMode === "signup" ? (
+                        <User className="size-4" />
+                      ) : (
+                        <Lock className="size-4" />
+                      )}
+                      {cloudBusy
+                        ? "Working…"
+                        : cloudMode === "signup"
+                          ? "Create Stride Cloud account"
+                          : "Sign in to Stride Cloud"}
+                    </Button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted/40 p-3.5">
+                    <span className="grid size-10 place-items-center rounded-2xl bg-card text-primary shadow-sm">
+                      <User className="size-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-display text-[14px]">
+                        {backend.server?.user?.name || profile.name}
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {backend.server?.user?.email || profile.email}
+                      </p>
+                    </div>
+                    <Badge variant={backend.connected ? "success" : "outline"} className="gap-1.5">
+                      {backend.connected ? <Cloud className="size-3" /> : <CloudOff className="size-3" />}
+                      {backend.connected ? "Drive connected" : "Drive not connected"}
+                    </Badge>
+                    <Badge variant="outline" className="gap-1.5">
+                      <KeyRound className="size-3" />
+                      {backend.server?.hasPassword ? "Email + password" : "Google sign-in"}
+                    </Badge>
+                  </div>
+
+                  <div className="rounded-2xl border border-border p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="flex items-center gap-2 text-[12.5px] font-medium">
+                          <Database className="size-4 text-primary" />
+                          Cross-device backup
+                        </p>
+                        <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                          {snapshotMeta?.exists
+                            ? `Cloud snapshot from ${new Date(snapshotMeta.updatedAt ?? Date.now()).toLocaleString()} · ${formatBytes(snapshotMeta.bytes)}`
+                            : "No cloud snapshot yet. Back up this device to start."}
+                        </p>
+                      </div>
+                      <Badge variant={snapshotMeta?.exists ? "success" : "outline"}>
+                        {snapshotMeta?.exists ? "Backed up" : "Not backed up"}
+                      </Badge>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => void backupNow()} disabled={backingUp}>
+                        {backingUp ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+                        Back up now
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setConfirm("restore")}
+                        disabled={!snapshotMeta?.exists || restoring}
+                      >
+                        {restoring ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                        Restore on this device
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => void signOutCloud()}>
+                        <LogOut className="size-3.5" />
+                        Sign out of cloud
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2 rounded-2xl bg-muted/40 p-3 text-[10.5px] leading-relaxed text-muted-foreground">
+                    <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                    <span>
+                      Your local library is still the source of truth. Restoring replaces this
+                      device’s library with the cloud snapshot.
+                    </span>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
@@ -714,8 +1091,8 @@ export function SettingsClient() {
                 Google Drive & sync
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                Import a public Drive file link instantly, or connect the optional API for folder
-                sync. Originals stay in Drive; StrideApp keeps the extracted text.
+                Connect the optional API, then import any Drive folder from the Library.
+                Originals stay in Drive; StrideApp keeps the extracted text.
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -777,7 +1154,7 @@ export function SettingsClient() {
                     onChange={(event) => update("driveFolderId", event.target.value)}
                     placeholder="https://drive.google.com/drive/folders/…"
                   />
-                  <Button variant="outline" onClick={connectDrive} className="shrink-0">
+                  <Button variant="outline" onClick={startGoogle} className="shrink-0">
                     <KeyRound className="size-4" />
                     Connect
                   </Button>
@@ -786,14 +1163,16 @@ export function SettingsClient() {
 
               <div className="flex flex-wrap gap-2">
                 <Button asChild>
-                  <Link href="/library/?add=link">
-                    <LinkIcon className="size-4" />
-                    Import a Drive link
+                  <Link href="/library?drive=open">
+                    <Cloud className="size-4" />
+                    Import from Google Drive
                   </Link>
                 </Button>
-                <Button variant="outline" onClick={() => void syncDrive()} disabled={syncing}>
-                  {syncing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                  Sync folder
+                <Button asChild variant="outline">
+                  <Link href="/library/?add=link">
+                    <LinkIcon className="size-4" />
+                    Import a public link
+                  </Link>
                 </Button>
                 <Button asChild variant="ghost">
                   <Link href="/library/">
@@ -1043,18 +1422,26 @@ export function SettingsClient() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirm === "library" ? "Clear your study library?" : "Clear all local data?"}
+              {confirm === "library"
+                ? "Clear your study library?"
+                : confirm === "restore"
+                  ? "Replace this device with the cloud backup?"
+                  : "Clear all local data?"}
             </DialogTitle>
             <DialogDescription>
               {confirm === "library"
                 ? "This removes every source, passage, answer, quiz, flashcard set, and path from this device. Your account and preferences stay."
-                : "This deletes every document, answer, quiz attempt, account, and setting in this browser. It cannot be undone."}
+                : confirm === "restore"
+                  ? "The cloud snapshot will replace the library, answers, quizzes, attempts, and profile on this device. Export a local backup first if you need it."
+                  : "This deletes every document, answer, quiz attempt, account, and setting in this browser. It cannot be undone."}
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-2xl bg-coral-soft/60 p-3 text-[11.5px] leading-relaxed text-destructive">
             {confirm === "library"
               ? "Export a backup first if you want to keep anything."
-              : "There is no cloud copy unless you exported one."}
+              : confirm === "restore"
+                ? "The restore overwrites this device’s current study data. The cloud snapshot stays available."
+                : "There is no cloud copy unless you backed one up."}
           </div>
           <DialogFooter>
             <DialogClose asChild>
@@ -1064,12 +1451,23 @@ export function SettingsClient() {
               variant={confirm === "clear" ? "destructive" : "default"}
               onClick={() => {
                 if (confirm === "library") void clearLibrary();
+                else if (confirm === "restore") void restoreSnapshot();
                 else void clearEverything();
               }}
-              disabled={resetting}
+              disabled={resetting || restoring}
             >
-              {resetting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-              {confirm === "library" ? "Clear library" : "Clear everything"}
+              {resetting || restoring ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : confirm === "restore" ? (
+                <RotateCcw className="size-4" />
+              ) : (
+                <Trash2 className="size-4" />
+              )}
+              {confirm === "library"
+                ? "Clear library"
+                : confirm === "restore"
+                  ? "Restore snapshot"
+                  : "Clear everything"}
             </Button>
           </DialogFooter>
         </DialogContent>

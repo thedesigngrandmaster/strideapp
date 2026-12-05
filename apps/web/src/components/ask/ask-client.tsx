@@ -17,6 +17,8 @@ import {
   WifiOff,
 } from "@/components/icons";
 import { CitationChip } from "@/components/ask/citation-chip";
+import { ConceptMap } from "@/components/ask/concept-map";
+import { MathText } from "@/components/common/math-text";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ import { isoNow, relativeTime } from "@/lib/date";
 import { useAnswerList } from "@/lib/hooks/use-data";
 import { useOnline } from "@/lib/hooks/use-online";
 import { answerFromLibrary, suggestedQuestions } from "@/lib/study/local-answer";
+import { explainSimply } from "@/lib/study/simplify";
 import type { Citation, StudyAnswer } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
 
@@ -214,7 +217,7 @@ export function AskClient() {
             {chronological.map((answer) => (
               <div key={answer.id} className="space-y-2.5">
                 <div className="ml-auto max-w-[88%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-[13px] leading-relaxed text-primary-foreground sm:max-w-[78%]">
-                  {answer.question}
+                  <MathText text={answer.question} />
                 </div>
                 <AnswerBubble answer={answer} onCitation={setSelected} />
               </div>
@@ -356,7 +359,7 @@ export function AskClient() {
                 </DialogDescription>
               </DialogHeader>
               <blockquote className="rounded-2xl border border-border bg-muted/50 p-4 text-[13px] leading-relaxed">
-                “{selected.snippet}”
+                “<MathText text={selected.snippet} />”
               </blockquote>
               <DialogFooter>
                 <DialogClose asChild>
@@ -385,6 +388,12 @@ function AnswerBubble({
   onCitation: (citation: Citation) => void;
 }) {
   const refused = answer.citations.length === 0;
+  const [simpleOpen, setSimpleOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const simple = useMemo(
+    () => explainSimply(answer, answer.citations),
+    [answer],
+  );
 
   return (
     <div
@@ -394,7 +403,85 @@ function AnswerBubble({
       )}
       aria-live="polite"
     >
-      <p className="whitespace-pre-line text-[13px] leading-relaxed text-foreground">{answer.answer}</p>
+      <MathText
+        text={answer.answer}
+        className="block text-[13px] leading-relaxed text-foreground"
+      />
+
+      {!refused && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            variant={simpleOpen ? "soft" : "outline"}
+            onClick={() => setSimpleOpen((current) => !current)}
+          >
+            <Sparkles className="size-3.5" />
+            {simpleOpen ? "Hide simple version" : "Explain simply"}
+          </Button>
+          <Button
+            size="sm"
+            variant={mapOpen ? "soft" : "outline"}
+            onClick={() => setMapOpen((current) => !current)}
+          >
+            <Library className="size-3.5" />
+            {mapOpen ? "Hide concept map" : "Concept map"}
+          </Button>
+        </div>
+      )}
+
+      {simpleOpen && !refused && (
+        <div className="mt-2.5 rounded-2xl border border-border bg-card/70 p-3">
+          <p className="text-[9.5px] font-medium uppercase tracking-[0.12em] text-primary">
+            In plain words
+          </p>
+          <MathText
+            text={simple.summary}
+            className="mt-1 block text-[12px] leading-relaxed"
+          />
+          {simple.steps.length > 0 && (
+            <ul className="mt-2 space-y-1.5">
+              {simple.steps.map((step, index) => (
+                <li
+                  key={`${index}-${step.slice(0, 24)}`}
+                  className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted-foreground"
+                >
+                  <span className="mt-1.5 size-1 shrink-0 rounded-full bg-primary" />
+                  <MathText text={step} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {simple.terms.length > 0 && (
+            <div className="mt-2.5 space-y-1.5">
+              <p className="text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                Terms to remember
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {simple.terms.map((term) => (
+                  <span
+                    key={term.term}
+                    className="rounded-full bg-primary-soft px-2 py-1 text-[10.5px] font-medium text-primary"
+                    title={term.meaning}
+                  >
+                    {term.term}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-[9.5px] leading-relaxed text-muted-foreground">
+            This breakdown is reworded only from the cited passages. It does not add
+            outside facts.
+          </p>
+        </div>
+      )}
+
+      {mapOpen && !refused && (
+        <div className="mt-2.5">
+          <ConceptMap question={answer.question} citations={answer.citations} />
+        </div>
+      )}
+
       {answer.citations.length > 0 && (
         <div className="mt-3">
           <p className="mb-1.5 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">

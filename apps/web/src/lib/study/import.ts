@@ -8,6 +8,7 @@ import {
   type ExtractedPage,
   type ExtractedSource,
 } from "@/lib/documents/extract";
+import type { DriveFile } from "@/lib/drive/google-drive";
 import { generateQuizForDocument, generateTopicForDocument } from "@/lib/study/generate";
 import type { Chunk, StudyDocument, Topic } from "@/lib/types";
 import { uid } from "@/lib/utils";
@@ -63,10 +64,12 @@ async function createShell(input: {
   folder: string;
   tags: string[];
   sourceUrl?: string;
-  sourceKind: "upload" | "link";
+  sourceKind: "upload" | "link" | "drive";
+  driveFileId?: string;
 }): Promise<StudyDocument> {
   const document: StudyDocument = {
     id: uid("doc"),
+    driveFileId: input.driveFileId,
     name: input.name,
     mimeType: input.mimeType,
     folder: input.folder,
@@ -196,6 +199,81 @@ export async function importLink(url: string): Promise<StudyDocument> {
     const extracted = await extractLink(url);
     await db.documents.update(document.id, { progress: 72 });
     return await indexExtracted(document, extracted);
+  } catch (error) {
+    await markFailed(document, error);
+    throw error;
+  }
+}
+
+export async function findCachedDriveDocument(
+  driveFileId: string,
+  modifiedTime: string,
+): Promise<StudyDocument | null> {
+  const existing = await db.documents
+    .where("driveFileId")
+    .equals(driveFileId)
+    .first();
+  if (
+    existing &&
+    existing.status === "ready" &&
+    existing.modifiedAt === modifiedTime
+  ) {
+    return existing;
+  }
+  return null;
+}
+
+export interface DriveImportInput {
+  file: DriveFile;
+  blob: Blob;
+  filename: string;
+  mimeType: string;
+  folderName?: string;
+}
+
+export async function importDriveDocument(
+  input: DriveImportInput,
+): Promise<StudyDocument> {
+  const { file } = input;
+  const cached = await findCachedDriveDocument(file.id, file.modifiedTime);
+  if (cached) return cached;
+
+  const previous = await db.documents
+    .where("driveFileId")
+    .equals(file.id)
+    .first();
+
+  const sourceFile = new File([input.blob], input.filename, {
+    type: input.mimeType,
+    lastModified: file.modifiedTime
+      ? new Date(file.modifiedTime).getTime()
+      : Date.now(),
+  });
+
+  const extension = input.filename.match(/\.([a-z0-9]+)$/i)?.[1]?.toUpperCase();
+  const tags = ["Drive", ...(extension ? [extension] : [])];
+
+  const document = await createShell({
+    name: input.filename,
+    mimeType: input.mimeType,
+    sizeBytes: sourceFile.size,
+    modifiedAt: file.modifiedTime || isoNow(),
+    folder: input.folderName?.trim() || "Google Drive",
+    tags,
+    sourceUrl: file.webViewLink,
+    sourceKind: "drive",
+    driveFileId: file.id,
+  });
+
+  try {
+    await db.documents.update(document.id, { progress: 30 });
+    const extracted = await extractFile(sourceFile);
+    await db.documents.update(document.id, { progress: 72 });
+    const ready = await indexExtracted(document, extracted);
+    if (previous && previous.id !== ready.id) {
+      await deleteDocumentAndData(previous.id);
+    }
+    return ready;
   } catch (error) {
     await markFailed(document, error);
     throw error;

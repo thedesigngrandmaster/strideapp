@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Cards, CheckCircle2, FileText, RotateCcw } from "@/components/icons";
+import { MathText } from "@/components/common/math-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -110,9 +111,10 @@ export function FlashcardsDialog({
                   <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-primary">
                     {flipped ? "Answer" : "Prompt"}
                   </p>
-                  <p className="mt-3 break-words font-display text-[18px] leading-relaxed sm:text-[20px]">
-                    {flipped ? card.back : card.front}
-                  </p>
+                  <MathText
+                    text={flipped ? card.back : card.front}
+                    className="mt-3 block break-words font-display text-[18px] leading-relaxed sm:text-[20px]"
+                  />
                 </div>
                 <p className="text-[10.5px] text-muted-foreground">
                   {flipped ? "Tap to hide the answer" : "Tap to reveal the source-backed answer"}

@@ -200,10 +200,69 @@ export async function signIn(email: string, password: string): Promise<void> {
   setSession(profile.email);
 }
 
+export interface CloudAccountInput {
+  email: string;
+  name: string;
+  backendUrl: string;
+}
+
+export interface CloudSignInResult {
+  needsOnboarding: boolean;
+}
+
+/**
+ * Turns a verified Stride Cloud / Google session into the local session the
+ * app uses behind the auth gate. The cloud account remains the cross-device
+ * identity; this profile is the offline cache for the current browser.
+ */
+export async function signInWithCloud(
+  input: CloudAccountInput,
+): Promise<CloudSignInResult> {
+  await ensureSeed();
+  const email = input.email.trim();
+  const normalizedEmail = normalized(email);
+  if (!isEmail(email)) {
+    throw new Error("The cloud account did not return a valid email address.");
+  }
+
+  const existing = await getProfile();
+  if (existing?.passwordHash) {
+    const localAddresses = [existing.email, existing.schoolEmail, existing.personalEmail]
+      .filter(Boolean)
+      .map((value) => normalized(value));
+    if (!localAddresses.includes(normalizedEmail)) {
+      throw new Error(
+        `This browser already has a local account for ${existing.email}. Sign in with its password, then connect Google from Settings.`,
+      );
+    }
+    await db.profile.put({
+      ...existing,
+      cloudAccount: true,
+      backendUrl: input.backendUrl || existing.backendUrl,
+    });
+    setSession(existing.email || email);
+    return { needsOnboarding: !existing.onboarded };
+  }
+
+  const base = existing ?? defaultProfile();
+  const profile: Profile = {
+    ...base,
+    name: input.name.trim() || base.name || "Student",
+    email,
+    personalEmail: base.personalEmail || email,
+    cloudAccount: true,
+    onboarded: Boolean(base.onboarded),
+    backendUrl: input.backendUrl || base.backendUrl || API_URL,
+  };
+  await db.profile.put(profile);
+  setSession(profile.email);
+  return { needsOnboarding: !profile.onboarded };
+}
+
 export async function completeOnboarding(input: OnboardingInput): Promise<void> {
   requireFields(input);
   const profile = await getProfile();
-  if (!profile?.passwordHash) {
+  if (!profile) {
     throw new Error("Sign in or create an account before finishing onboarding.");
   }
 

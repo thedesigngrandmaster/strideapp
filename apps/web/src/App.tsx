@@ -10,6 +10,7 @@ const DownloadPage = lazy(() => import("@/pages/download-page"));
 const OfflinePage = lazy(() => import("@/pages/offline-page"));
 const LoginPage = lazy(() => import("@/pages/login-page"));
 const SignupPage = lazy(() => import("@/pages/signup-page"));
+const CloudAuthPage = lazy(() => import("@/pages/cloud-auth-page"));
 const OnboardingPage = lazy(() => import("@/pages/onboarding-page"));
 const WelcomeCoursesPage = lazy(() => import("@/pages/welcome-courses-page"));
 const TodayPage = lazy(() => import("@/pages/today-page"));
@@ -65,6 +66,7 @@ export function App() {
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
+            <Route path="/auth/cloud" element={<CloudAuthPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/welcome/courses" element={<WelcomeCoursesPage />} />
           </Route>

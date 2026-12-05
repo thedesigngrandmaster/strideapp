@@ -26,7 +26,7 @@ export function useAuth() {
   }, []);
 
   const loading = !checked || profile === undefined;
-  const session = signedIn && Boolean(profile?.passwordHash);
+  const session = signedIn && Boolean(profile?.passwordHash || profile?.cloudAccount);
   const needsOnboarding = Boolean(session && profile && !profile.onboarded);
   const authenticated = Boolean(session && profile?.onboarded);
 

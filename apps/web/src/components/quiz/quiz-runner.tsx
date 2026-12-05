@@ -19,6 +19,7 @@ import {
   Zap,
 } from "@/components/icons";
 import { CitationChip } from "@/components/ask/citation-chip";
+import { MathText } from "@/components/common/math-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -241,7 +242,7 @@ export function QuizRunner({ quizId, onExit }: { quizId: string; onExit: () => v
             </span>
           </div>
           <h2 className="mt-3 max-w-2xl text-balance text-[22px] leading-snug sm:text-[26px]">
-            {current.prompt}
+            <MathText text={current.prompt} />
           </h2>
 
           <div className="mt-5 space-y-2.5">
@@ -279,7 +280,7 @@ export function QuizRunner({ quizId, onExit }: { quizId: string; onExit: () => v
                     {correct ? <Check className="size-3.5" /> : wrong ? <X className="size-3.5" /> : optionLetters[optionIndex]}
                   </span>
                   <span className={cn("pt-0.5", correct && "font-medium text-success", wrong && "text-destructive")}>
-                    {option}
+                    <MathText text={option} />
                   </span>
                 </button>
               );
@@ -297,7 +298,10 @@ export function QuizRunner({ quizId, onExit }: { quizId: string; onExit: () => v
                 {isCorrect ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
                 {isCorrect ? "That is right." : "Not quite — here is the distinction."}
               </div>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">{current.explanation}</p>
+              <MathText
+                text={current.explanation}
+                className="mt-1.5 block text-[12.5px] leading-relaxed text-muted-foreground"
+              />
               {current.citation && (
                 <div className="mt-3">
                   <CitationChip
@@ -361,7 +365,7 @@ export function QuizRunner({ quizId, onExit }: { quizId: string; onExit: () => v
                 <DialogDescription>{citation.heading ?? "The passage behind this question."}</DialogDescription>
               </DialogHeader>
               <blockquote className="rounded-2xl border border-border bg-muted/50 p-4 text-[13px] leading-relaxed">
-                “{citation.snippet}”
+                “<MathText text={citation.snippet} />”
               </blockquote>
               <DialogFooter>
                 <DialogClose asChild>
@@ -481,18 +485,22 @@ function QuizResult({
                     )}
                     <div className="min-w-0">
                       <p className="text-[12.5px] font-medium">
-                        {index + 1}. {question.prompt}
+                        {index + 1}. <MathText text={question.prompt} />
                       </p>
                       <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
                         {answer.correct ? "Correct: " : "Correct answer: "}
-                        {question.options[question.correctIndex]}
+                        <MathText text={question.options[question.correctIndex] ?? ""} />
                       </p>
                       {!answer.correct && (
                         <p className="mt-0.5 text-[11.5px] leading-relaxed text-destructive/80">
-                          You chose: {question.options[answer.selectedIndex] ?? "No answer"}
+                          You chose:{" "}
+                          <MathText text={question.options[answer.selectedIndex] ?? "No answer"} />
                         </p>
                       )}
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{question.explanation}</p>
+                      <MathText
+                        text={question.explanation}
+                        className="mt-1.5 block text-[11px] leading-relaxed text-muted-foreground"
+                      />
                     </div>
                   </div>
                 </div>

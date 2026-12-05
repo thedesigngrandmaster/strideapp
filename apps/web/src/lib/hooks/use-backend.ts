@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, apiBase, ApiError } from "@/lib/api/client";
 import { useOnline } from "@/lib/hooks/use-online";
-import type { ServerStatus } from "@/lib/types";
+import type { ServerConfig, ServerStatus } from "@/lib/types";
 
 export interface BackendState {
   checking: boolean;
   reachable: boolean;
   connected: boolean;
+  signedIn: boolean;
+  config?: ServerConfig;
   server?: ServerStatus;
   error?: string;
   base: string;
@@ -20,6 +22,7 @@ export function useBackend(backendUrl?: string) {
     checking: false,
     reachable: false,
     connected: false,
+    signedIn: false,
     base,
   });
 
@@ -30,6 +33,7 @@ export function useBackend(backendUrl?: string) {
         checking: false,
         reachable: false,
         connected: false,
+        signedIn: false,
         error: "You are offline.",
         base,
       }));
@@ -44,10 +48,18 @@ export function useBackend(backendUrl?: string) {
         checking: false,
         reachable: false,
         connected: false,
+        signedIn: false,
         base,
         error: error instanceof Error ? error.message : "API unreachable",
       });
       return;
+    }
+
+    let config: ServerConfig | undefined;
+    try {
+      config = await api.config(base);
+    } catch {
+      // Older servers may not expose /v1/config. Keep going.
     }
 
     try {
@@ -56,6 +68,8 @@ export function useBackend(backendUrl?: string) {
         checking: false,
         reachable: true,
         connected: Boolean(server.driveConnected),
+        signedIn: true,
+        config,
         server,
         base,
       });
@@ -65,8 +79,9 @@ export function useBackend(backendUrl?: string) {
           checking: false,
           reachable: true,
           connected: false,
+          signedIn: false,
+          config,
           base,
-          error: "Not signed in to Google Drive.",
         });
         return;
       }
@@ -74,6 +89,8 @@ export function useBackend(backendUrl?: string) {
         checking: false,
         reachable: true,
         connected: false,
+        signedIn: false,
+        config,
         base,
         error: error instanceof Error ? error.message : "Could not load account",
       });

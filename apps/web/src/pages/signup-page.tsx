@@ -15,6 +15,7 @@ import {
   User,
 } from "@/components/icons";
 import { AuthError, AuthField, AuthNote } from "@/components/auth/auth-field";
+import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ACADEMIC_LEVELS } from "@/lib/constants";
@@ -213,7 +214,7 @@ export default function SignupPage() {
       </h1>
       <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
         {step === 0
-          ? "Sign in first. Google Drive is connected later, from Settings."
+          ? "Create a local account, or use Google to sign up and connect Drive in one step."
           : step === 1
             ? "This shapes your study context. You can change it later."
             : "Check that everything is right before opening your study space."}
@@ -252,6 +253,22 @@ export default function SignupPage() {
 
         {step === 0 && (
           <>
+            <div className="rounded-2xl bg-primary-soft/40 p-3.5">
+              <p className="text-[12px] font-medium">Use one account on every device</p>
+              <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                Continue with Google to create your Stride Cloud account and connect Drive in
+                one step. You can add academic details next.
+              </p>
+              <GoogleAuthButton className="mt-3 w-full bg-card" label="Sign up with Google" />
+            </div>
+            <div className="flex items-center gap-3" aria-hidden="true">
+              <span className="h-px flex-1 bg-border" />
+              <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                or use email
+              </span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <AuthField label="Full name" htmlFor="name">
                 <div className="relative">
