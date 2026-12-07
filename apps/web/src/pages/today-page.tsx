@@ -17,6 +17,7 @@ import {
   Zap,
 } from "@/components/icons";
 import { PageHeader } from "@/components/common/page-header";
+import { TimetablePanel } from "@/components/timetable/timetable-panel";
 import { StatCard } from "@/components/common/stat-card";
 import { MasteryBar } from "@/components/common/mastery-bar";
 import { DailyGoalRing } from "@/components/gamification/daily-goal-ring";
@@ -238,6 +239,8 @@ export default function TodayPage() {
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_0.6fr]">
         <div className="min-w-0 space-y-5">
+          <TimetablePanel />
+
           {/* Today's plan */}
           <Card>
             <CardHeader className="flex-row items-center justify-between gap-3">

@@ -1,5 +1,5 @@
 /* StrideApp service worker — dependency-free, versioned, offline-first. */
-const CACHE_VERSION = "stride-v4";
+const CACHE_VERSION = "stride-v5";
 const ROUTES = [
   "/",
   "/download/",

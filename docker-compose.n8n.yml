@@ -1,0 +1,43 @@
+name: strideapp-orchestration
+
+services:
+  n8n:
+    image: ${N8N_IMAGE:-docker.n8n.io/n8nio/n8n:latest}
+    container_name: stride-n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    env_file:
+      - .env.n8n
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Africa/Lagos}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env.n8n}
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_RUNNERS_ENABLED: "true"
+      # Go API -> n8n and n8n -> Go API shared secrets.
+      STRIDE_API_URL: ${STRIDE_API_URL:-http://host.docker.internal:8080}
+      STRIDE_SERVICE_TOKEN: ${STRIDE_SERVICE_TOKEN:?Set STRIDE_SERVICE_TOKEN in .env.n8n}
+      STRIDE_WEBHOOK_SECRET: ${STRIDE_WEBHOOK_SECRET:?Set STRIDE_WEBHOOK_SECRET in .env.n8n}
+    extra_hosts:
+      # Lets the container reach a Go API running on the Linux host.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./infra/n8n/files:/files
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  n8n_data:
+    name: strideapp_n8n_data

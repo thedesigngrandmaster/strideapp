@@ -153,13 +153,76 @@ export function generateQuizForDocument(
   };
 }
 
-export function generateTopicForDocument(document: StudyDocument, index: number): Topic {
+export function generateQuizFromChunks(input: {
+  chunks: Chunk[];
+  documents: StudyDocument[];
+  title: string;
+  topic: string;
+  documentId?: string;
+  count?: number;
+}): GeneratedQuiz | null {
+  const { chunks, documents, title, topic, documentId, count = 8 } = input;
+  if (chunks.length === 0) return null;
+  const candidates = sentenceCandidates(chunks);
+  const pool = poolFrom(candidates);
+  if (pool.length < 4) return null;
+  const selected = shuffle(candidates).slice(0, Math.min(count, 10));
+  const questions: QuizQuestion[] = [];
+  for (const candidate of selected) {
+    const document = documents.find((item) => item.id === candidate.chunk.documentId);
+    if (!document) continue;
+    const distractors = pool
+      .filter((term) => term.toLowerCase() !== candidate.answer.toLowerCase())
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+    if (distractors.length < 3) continue;
+    const options = shuffle([candidate.answer, ...distractors]);
+    const correctIndex = options.findIndex(
+      (option) => option.toLowerCase() === candidate.answer.toLowerCase(),
+    );
+    if (correctIndex < 0) continue;
+    questions.push({
+      id: uid("q"),
+      quizId: "",
+      prompt: `From “${document.name}” (p. ${candidate.chunk.page}): “${candidate.blanked}”`,
+      options,
+      correctIndex,
+      explanation: `Your source says: “${candidate.sentence}”`,
+      topic,
+      difficulty: 2,
+      citation: citationFor(document, candidate.chunk, candidate.sentence),
+    });
+  }
+  if (questions.length < 3) return null;
+  const quiz: Quiz = {
+    id: uid("quiz"),
+    title,
+    topic,
+    description: `Generated from ${questions.length} passages in your own sources. Every answer is tied to a page or slide.`,
+    documentId,
+    difficulty: 2,
+    createdAt: isoNow(),
+    estimatedMinutes: Math.max(3, Math.ceil(questions.length * 0.75)),
+  };
+  return {
+    quiz,
+    questions: questions.map((question) => ({ ...question, quizId: quiz.id })),
+  };
+}
+
+export function generateTopicForDocument(
+  document: StudyDocument,
+  index: number,
+  course?: { id: string; code: string; title: string },
+): Topic {
   const accents: Topic["accent"][] = ["mint", "butter", "lavender", "coral"];
   const title = document.name.replace(/\.[a-z0-9]+$/i, "").trim();
   return {
     id: uid("topic"),
     name: title || "Untitled source",
-    course: "Personal library",
+    course: course?.code || course?.title || "Personal library",
+    courseId: course?.id ?? document.courseId,
+    courseCode: course?.code,
     mastery: 0,
     attempts: 0,
     correct: 0,

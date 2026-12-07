@@ -1,0 +1,159 @@
+{
+  "name": "01 · Smart study reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "2a5ed197-7f43-48b9-8792-a964fcd663e8",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.STRIDE_API_URL}}/v1/internal/reminders/due?at={{$now.toISO()}}&timezone={{$env.STRIDE_TIMEZONE || 'Africa/Lagos'}}&window=5",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "80795219-2a4a-41a3-88de-676a05ca1cae",
+      "name": "Due reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "reminders",
+        "options": {}
+      },
+      "id": "a80fca98-2130-416c-ad03-6877a1c56306",
+      "name": "Split reminders",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const store = $getWorkflowStaticData('global');\nconst day = new Date().toISOString().slice(0, 10);\nconst key = `${$json.userId}:${$json.slotId}:${day}`;\nif (store[key]) { return []; }\nstore[key] = Date.now();\nfor (const k of Object.keys(store)) {\n  if (typeof store[k] === 'number' && Date.now() - store[k] > 8 * 24 * 3600 * 1000) {\n    delete store[k];\n  }\n}\nreturn [{ json: $json }];"
+      },
+      "id": "5abb34be-686d-4844-965d-cd61695a1f58",
+      "name": "Deduplicate reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.STRIDE_API_URL}}/v1/internal/notifications",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {userId: $json.userId, type: 'study-reminder', title: $json.title, body: $json.body, url: $json.url} }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "e85c41f3-1083-4d68-bd07-59459e0a0663",
+      "name": "Queue notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Due reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Due reminders": {
+      "main": [
+        [
+          {
+            "node": "Split reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split reminders": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate reminders": {
+      "main": [
+        [
+          {
+            "node": "Queue notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "985ce3a4-a1c7-4a1b-9bf1-5666eac31c97",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

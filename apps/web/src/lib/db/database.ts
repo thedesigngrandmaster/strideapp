@@ -1,6 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import { DB_NAME } from "@/lib/constants";
 import type {
+  AgentMemory,
   Chunk,
   LearningPath,
   MetaRow,
@@ -9,8 +10,12 @@ import type {
   Quiz,
   QuizAttempt,
   QuizQuestion,
+  ReadingSession,
+  SessionAttachment,
   StudyAnswer,
   StudyDocument,
+  TimetablePlan,
+  TimetableSlot,
   Topic,
   XpEvent,
 } from "@/lib/types";
@@ -32,6 +37,11 @@ export class StrideDatabase extends Dexie {
   xpEvents!: Table<XpEvent, string>;
   outbox!: Table<OutboxItem, string>;
   meta!: Table<MetaRow, string>;
+  timetableSlots!: Table<TimetableSlot, string>;
+  timetablePlans!: Table<TimetablePlan, string>;
+  readingSessions!: Table<ReadingSession, string>;
+  sessionAttachments!: Table<SessionAttachment, string>;
+  agentMemory!: Table<AgentMemory, string>;
 
   constructor() {
     super(DB_NAME);
@@ -48,6 +58,15 @@ export class StrideDatabase extends Dexie {
       xpEvents: "id, createdAt",
       outbox: "id, createdAt",
       meta: "key",
+    });
+    this.version(2).stores({
+      documents:
+        "id, status, modifiedAt, pinned, folder, driveFileId, courseId, sessionId, temporary",
+      timetableSlots: "id, courseId, day, [day+startMinute], [courseId+day]",
+      timetablePlans: "id",
+      readingSessions: "id, courseId, date, status, [courseId+date], [date+status]",
+      sessionAttachments: "id, sessionId, courseId, documentId, temporary",
+      agentMemory: "id",
     });
   }
 }

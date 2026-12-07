@@ -1,0 +1,197 @@
+{
+  "name": "06 · Weekly progress summary",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": 1,
+              "triggerAtHour": 7,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "54b33f1b-a738-4147-8962-d2474e718946",
+      "name": "Monday 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.STRIDE_API_URL}}/v1/internal/users",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "7c481aab-77c8-4d4b-9799-5b965d2e4b7e",
+      "name": "List users",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "users",
+        "options": {}
+      },
+      "id": "03d86448-19c6-4e8b-a389-1e5e1f7e60f6",
+      "name": "Split users",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.STRIDE_API_URL}}/v1/internal/users/{{$json.id}}/progress",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "dc11a223-43c5-44f9-8093-7e353c10a39d",
+      "name": "Read progress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const progress = $json;\nconst name = progress.name || 'there';\nconst weak = (progress.weakAreas || [])[0];\nconst accuracy = progress.quizAccuracy ?? 0;\nconst minutes = progress.weeklyMinutes ?? 0;\nconst lines = [\n  `Hi ${name}, here is your week in one glance.`,\n  `${progress.quizAttempts ?? 0} quiz attempt(s), ${accuracy}% accuracy, ${Math.round(minutes / 60 * 10) / 10} reading hours planned.`,\n];\nif (weak) { lines.push(`A gentle focus for next week: ${weak.topic}.`); }\nelse { lines.push('Pick one small reading block to keep the rhythm going.'); }\nreturn [{ json: {\n  userId: progress.userId,\n  title: 'Your weekly study summary',\n  body: lines.join(' '),\n  url: '/today/',\n  progress,\n} }];"
+      },
+      "id": "2b05015c-db3a-473c-a645-1bc60a530052",
+      "name": "Compose summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.STRIDE_API_URL}}/v1/internal/notifications",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {userId: $json.userId, type: 'weekly-summary', title: $json.title, body: $json.body, url: $json.url, payload: {metrics: $json.progress}} }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "1800121a-5f50-4cd3-8222-5434898b51cb",
+      "name": "Queue weekly summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Monday 07:00": {
+      "main": [
+        [
+          {
+            "node": "List users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List users": {
+      "main": [
+        [
+          {
+            "node": "Split users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split users": {
+      "main": [
+        [
+          {
+            "node": "Read progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read progress": {
+      "main": [
+        [
+          {
+            "node": "Compose summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose summary": {
+      "main": [
+        [
+          {
+            "node": "Queue weekly summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "f3c36a4a-24a9-4b98-ba23-f2b5d576102a",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

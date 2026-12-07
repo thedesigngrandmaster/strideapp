@@ -1,6 +1,6 @@
 import { isoNow } from "@/lib/date";
 import { db } from "@/lib/db/database";
-import { regeneratePath } from "@/lib/db/repositories";
+import { addSessionAttachment, getCourse, regeneratePath } from "@/lib/db/repositories";
 import {
   ExtractError,
   extractFile,
@@ -10,7 +10,13 @@ import {
 } from "@/lib/documents/extract";
 import type { DriveFile } from "@/lib/drive/google-drive";
 import { generateQuizForDocument, generateTopicForDocument } from "@/lib/study/generate";
-import type { Chunk, StudyDocument, Topic } from "@/lib/types";
+import type {
+  Chunk,
+  ReadingSession,
+  SessionAttachment,
+  StudyDocument,
+  Topic,
+} from "@/lib/types";
 import { uid } from "@/lib/utils";
 
 const ACCENTS: StudyDocument["accent"][] = ["mint", "butter", "lavender", "coral"];
@@ -56,6 +62,15 @@ async function nextAccent(): Promise<StudyDocument["accent"]> {
   return ACCENTS[count % ACCENTS.length];
 }
 
+export interface ImportOptions {
+  courseId?: string;
+  sessionId?: string;
+  temporary?: boolean;
+  sourceKind?: StudyDocument["sourceKind"];
+  folder?: string;
+  name?: string;
+}
+
 async function createShell(input: {
   name: string;
   mimeType: string;
@@ -64,8 +79,11 @@ async function createShell(input: {
   folder: string;
   tags: string[];
   sourceUrl?: string;
-  sourceKind: "upload" | "link" | "drive";
+  sourceKind: "upload" | "link" | "drive" | "ocr" | "session" | "chat";
   driveFileId?: string;
+  courseId?: string;
+  sessionId?: string;
+  temporary?: boolean;
 }): Promise<StudyDocument> {
   const document: StudyDocument = {
     id: uid("doc"),
@@ -83,6 +101,10 @@ async function createShell(input: {
     sourceUrl: input.sourceUrl,
     sourceKind: input.sourceKind,
     accent: await nextAccent(),
+    courseId: input.courseId,
+    sessionId: input.sessionId,
+    temporary: input.temporary,
+    createdAt: isoNow(),
   };
   await db.documents.put(document);
   return document;
@@ -98,7 +120,8 @@ async function findOrCreateTopic(document: StudyDocument): Promise<Topic> {
     return updated;
   }
 
-  const topic = generateTopicForDocument(document, await db.topics.count());
+  const course = document.courseId ? await getCourse(document.courseId) : undefined;
+  const topic = generateTopicForDocument(document, await db.topics.count(), course);
   await db.topics.put(topic);
   return topic;
 }
@@ -133,6 +156,7 @@ async function indexExtracted(
       await db.documents.put(readyDocument);
       await db.chunks.bulkPut(chunks);
 
+      if (readyDocument.temporary) return;
       const topic = await findOrCreateTopic(readyDocument);
       const generated = generateQuizForDocument(readyDocument, chunks, topic);
       if (generated) {
@@ -142,7 +166,7 @@ async function indexExtracted(
     },
   );
 
-  await regeneratePath();
+  if (!readyDocument.temporary) await regeneratePath();
   return readyDocument;
 }
 
@@ -160,15 +184,25 @@ async function markFailed(document: StudyDocument, error: unknown): Promise<void
   });
 }
 
-export async function importFile(file: File): Promise<StudyDocument> {
+export async function importFile(
+  file: File,
+  options: ImportOptions = {},
+): Promise<StudyDocument> {
   const document = await createShell({
-    name: file.name,
+    name: options.name ?? file.name,
     mimeType: file.type,
     sizeBytes: file.size,
     modifiedAt: new Date(file.lastModified || Date.now()).toISOString(),
-    folder: "Uploads",
-    tags: [],
-    sourceKind: "upload",
+    folder:
+      options.folder ??
+      (options.sessionId ? "Reading session" : options.temporary ? "Temporary context" : "Uploads"),
+    tags: options.temporary ? ["Temporary"] : [],
+    sourceKind:
+      options.sourceKind ??
+      (options.sessionId ? "session" : options.temporary ? "chat" : "upload"),
+    courseId: options.courseId,
+    sessionId: options.sessionId,
+    temporary: options.temporary,
   });
 
   try {
@@ -180,6 +214,101 @@ export async function importFile(file: File): Promise<StudyDocument> {
     await markFailed(document, error);
     throw error;
   }
+}
+
+function pagesFromText(text: string, title: string): ExtractedPage[] {
+  const clean = text.replace(/\r\n?/g, "\n").trim();
+  if (!clean) return [];
+  const paragraphs = clean.split(/\n{2,}/).filter((part) => part.trim());
+  const pages: ExtractedPage[] = [];
+  let buffer: string[] = [];
+  let length = 0;
+  const flush = () => {
+    const body = buffer.join("\n\n").trim();
+    if (!body) return;
+    pages.push({
+      page: pages.length + 1,
+      heading: title,
+      text: body,
+    });
+    buffer = [];
+    length = 0;
+  };
+  for (const paragraph of paragraphs.length > 0 ? paragraphs : [clean]) {
+    if (length > 0 && length + paragraph.length > 1800) flush();
+    buffer.push(paragraph);
+    length += paragraph.length + 2;
+  }
+  flush();
+  return pages;
+}
+
+export async function createTextDocument(input: {
+  name: string;
+  text: string;
+  mimeType?: string;
+  courseId?: string;
+  sessionId?: string;
+  temporary?: boolean;
+  sourceKind?: StudyDocument["sourceKind"];
+}): Promise<StudyDocument> {
+  const document = await createShell({
+    name: input.name,
+    mimeType: input.mimeType ?? "text/plain",
+    sizeBytes: new Blob([input.text]).size,
+    modifiedAt: isoNow(),
+    folder: input.sessionId ? "Reading session" : input.temporary ? "Chat context" : "Notes",
+    tags: input.temporary ? ["Temporary", "OCR"] : ["OCR"],
+    sourceKind: input.sourceKind ?? "ocr",
+    courseId: input.courseId,
+    sessionId: input.sessionId,
+    temporary: input.temporary,
+  });
+
+  try {
+    const pages = pagesFromText(input.text, input.name);
+    if (pages.length === 0) throw new ExtractError("No readable text was found.");
+    const extracted: ExtractedSource = {
+      name: input.name,
+      mimeType: input.mimeType ?? "text/plain",
+      sizeBytes: new Blob([input.text]).size,
+      pageCount: pages.length,
+      pages,
+      folder: input.sessionId ? "Reading session" : "Chat context",
+      tags: input.temporary ? ["Temporary", "OCR"] : ["OCR"],
+      sourceKind: "upload",
+    };
+    const ready = await indexExtracted(document, extracted);
+    return { ...ready, extractedText: input.text };
+  } catch (error) {
+    await markFailed(document, error);
+    throw error;
+  }
+}
+
+export async function importSessionAttachment(
+  file: File,
+  session: ReadingSession,
+): Promise<{ document: StudyDocument; attachment: SessionAttachment }> {
+  const document = await importFile(file, {
+    courseId: session.courseId,
+    sessionId: session.id,
+    temporary: true,
+    sourceKind: "session",
+    folder: "Reading session",
+  });
+  const attachment: SessionAttachment = {
+    id: uid("attach"),
+    sessionId: session.id,
+    courseId: session.courseId,
+    documentId: document.id,
+    name: document.name,
+    kind: file.type.startsWith("image/") ? "image" : "document",
+    temporary: true,
+    createdAt: isoNow(),
+  };
+  await addSessionAttachment(attachment);
+  return { document, attachment };
 }
 
 export async function importLink(url: string): Promise<StudyDocument> {

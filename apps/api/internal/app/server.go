@@ -85,12 +85,28 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/sync/snapshot", s.handleSnapshotGet)
 	s.mux.HandleFunc("PUT /v1/sync/snapshot", s.handleSnapshotPut)
 	s.mux.HandleFunc("POST /v1/sync/push", s.handleSyncPush)
-	s.mux.HandleFunc("GET /v1/sync/pull", s.handleSyncPull)
+	s.mux.HandleFunc("GET /v1/sync/pull", s.handleSyncPullEvents)
+	s.mux.HandleFunc("POST /v1/sync/ack", s.handleSyncAck)
+
+	s.mux.HandleFunc("POST /v1/orchestration/trigger", s.handleOrchestrationTrigger)
+	s.mux.HandleFunc("GET /v1/orchestration/jobs", s.handleOrchestrationJobs)
+	s.mux.HandleFunc("GET /v1/orchestration/jobs/{id}", s.handleOrchestrationJob)
+	s.mux.HandleFunc("POST /v1/orchestration/callback", s.handleOrchestrationCallback)
+
+	s.mux.HandleFunc("GET /v1/internal/retrieval/search", s.handleInternalRetrievalSearch)
+	s.mux.HandleFunc("POST /v1/internal/retrieval/search", s.handleInternalRetrievalSearch)
+	s.mux.HandleFunc("GET /v1/internal/reminders/due", s.handleInternalDueReminders)
+	s.mux.HandleFunc("GET /v1/internal/users", s.handleInternalUsers)
+	s.mux.HandleFunc("GET /v1/internal/users/{id}/snapshot", s.handleInternalSnapshot)
+	s.mux.HandleFunc("GET /v1/internal/users/{id}/progress", s.handleInternalProgress)
+	s.mux.HandleFunc("POST /v1/internal/notifications", s.handleInternalNotification)
+
+	s.mux.HandleFunc("GET /v1/youtube/search", s.handleYouTubeSearch)
+
 	s.mux.HandleFunc("POST /v1/ask", s.handleNotImplemented("server answer generation"))
 	s.mux.HandleFunc("POST /v1/quizzes/generate", s.handleNotImplemented("server quiz generation"))
 
 	if s.config.WebDist != "" {
-		s.mux.HandleFunc("GET /", s.handleStatic)
 		s.mux.HandleFunc("GET /{path...}", s.handleStatic)
 	}
 }
@@ -210,6 +226,13 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 		},
 		"maxDriveBytes": s.config.DriveMaxBytes,
 		"devAuth":       s.config.DevAuth,
+		"orchestration": map[string]any{
+			"configured": s.config.N8NConfigured(),
+			"callback":   s.config.PublicAPIURL + "/v1/orchestration/callback",
+		},
+		"youtube": map[string]any{
+			"configured": s.config.YouTubeConfigured(),
+		},
 	})
 }
 

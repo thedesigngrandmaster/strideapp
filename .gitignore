@@ -20,7 +20,9 @@ apps/api/tmp/
 .env
 .env.local
 .env.*.local
+.env.n8n
 !.env.example
+!.env.n8n.example
 
 # OS / editor
 .DS_Store

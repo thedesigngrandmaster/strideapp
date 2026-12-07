@@ -27,6 +27,19 @@ type Config struct {
 	DevAuth            bool
 	WebDist            string
 	DriveMaxBytes      int64
+
+	// n8n orchestration. Go remains the durable source of truth; n8n only
+	// receives signed work requests and calls back with signed events.
+	N8NBaseURL        string
+	N8NWebhookBaseURL string
+	N8NServiceToken   string
+	N8NSharedSecret   string
+	PublicAPIURL      string
+	N8NTimeout        time.Duration
+
+	// Optional external services handled by n8n in production. The API can
+	// still expose a direct YouTube search for local/self-hosted installs.
+	YouTubeAPIKey string
 }
 
 func LoadConfig() Config {
@@ -60,6 +73,18 @@ func LoadConfig() Config {
 		}
 	}
 
+	n8nBase := strings.TrimRight(strings.TrimSpace(os.Getenv("N8N_BASE_URL")), "/")
+	n8nWebhookBase := strings.TrimRight(strings.TrimSpace(os.Getenv("N8N_WEBHOOK_BASE_URL")), "/")
+	if n8nWebhookBase == "" && n8nBase != "" {
+		n8nWebhookBase = n8nBase + "/webhook"
+	}
+	n8nTimeout := 12 * time.Second
+	if raw := strings.TrimSpace(os.Getenv("N8N_TIMEOUT")); raw != "" {
+		if value, err := time.ParseDuration(raw); err == nil && value > 0 {
+			n8nTimeout = value
+		}
+	}
+
 	secure := parseBool(os.Getenv("COOKIE_SECURE"), false)
 	if cookieSameSite == http.SameSiteNoneMode {
 		secure = true
@@ -86,11 +111,27 @@ func LoadConfig() Config {
 		DevAuth:            parseBool(os.Getenv("DEV_AUTH"), false),
 		WebDist:            strings.TrimSpace(os.Getenv("WEB_DIST")),
 		DriveMaxBytes:      maxBytes,
+
+		N8NBaseURL:        n8nBase,
+		N8NWebhookBaseURL: n8nWebhookBase,
+		N8NServiceToken:   strings.TrimSpace(os.Getenv("N8N_SERVICE_TOKEN")),
+		N8NSharedSecret:   strings.TrimSpace(os.Getenv("N8N_SHARED_SECRET")),
+		PublicAPIURL:      strings.TrimRight(getenv("PUBLIC_API_URL", "http://localhost:"+getenv("PORT", "8080")), "/"),
+		N8NTimeout:        n8nTimeout,
+		YouTubeAPIKey:     strings.TrimSpace(os.Getenv("YOUTUBE_API_KEY")),
 	}
 }
 
 func (c Config) GoogleConfigured() bool {
 	return c.GoogleClientID != "" && c.GoogleClientSecret != ""
+}
+
+func (c Config) N8NConfigured() bool {
+	return c.N8NWebhookBaseURL != "" && c.N8NServiceToken != ""
+}
+
+func (c Config) YouTubeConfigured() bool {
+	return c.YouTubeAPIKey != ""
 }
 
 func getenv(key, fallback string) string {

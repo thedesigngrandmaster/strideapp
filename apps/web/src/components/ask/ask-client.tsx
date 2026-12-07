@@ -5,19 +5,27 @@ import { useSearchParams } from "@/lib/router";
 import { toast } from "sonner";
 import {
   ArrowRight,
+  Attachment,
   BookOpen,
+  Camera,
+  Cards,
   Check,
   FileText,
   Library,
   Loader2,
+  Pencil,
+  Play,
   Quote,
   Send,
   ShieldCheck,
   Sparkles,
   WifiOff,
+  X,
+  Youtube,
 } from "@/components/icons";
 import { CitationChip } from "@/components/ask/citation-chip";
 import { ConceptMap } from "@/components/ask/concept-map";
+import { SketchpadDialog } from "@/components/ask/sketchpad-dialog";
 import { MathText } from "@/components/common/math-text";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -34,15 +42,41 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { createStudyAgent } from "@/lib/agent";
 import { api } from "@/lib/api/client";
+import { parseCourseMention } from "@/lib/courses";
 import { awardQuestionXp, saveAnswer } from "@/lib/db/repositories";
-import { isoNow, relativeTime } from "@/lib/date";
+import { relativeTime } from "@/lib/date";
 import { useAnswerList } from "@/lib/hooks/use-data";
 import { useOnline } from "@/lib/hooks/use-online";
-import { answerFromLibrary, suggestedQuestions } from "@/lib/study/local-answer";
+import { recognizeImage } from "@/lib/ocr";
+import { suggestedQuestions } from "@/lib/study/local-answer";
 import { explainSimply } from "@/lib/study/simplify";
-import type { Citation, StudyAnswer } from "@/lib/types";
-import { cn, uid } from "@/lib/utils";
+import type {
+  ChatAttachment,
+  Citation,
+  Course,
+  Flashcard,
+  RequestType,
+  StudyAnswer,
+  VideoRecommendation,
+} from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const REQUEST_TYPES: { id: RequestType; label: string; hint: string }[] = [
+  { id: "explain", label: "Explain", hint: "A grounded explanation with citations." },
+  { id: "summary", label: "Summary", hint: "The strongest points from your material." },
+  { id: "flashcards", label: "Flashcards", hint: "Recall cards built from cited passages." },
+  { id: "quiz", label: "Quiz", hint: "A short source-backed quiz." },
+  { id: "practice", label: "Practice", hint: "More questions for exam preparation." },
+];
+
+interface OcrDraft {
+  name: string;
+  text: string;
+  rawText?: string;
+  confidence: number;
+}
 
 export function AskClient() {
   const data = useAnswerList();
@@ -51,13 +85,28 @@ export function AskClient() {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Citation | null>(null);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
+  const [attachmentPermanent, setAttachmentPermanent] = useState(false);
+  const [requestType, setRequestType] = useState<RequestType>("explain");
+  const [sketchOpen, setSketchOpen] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
+  const [focusedCourseId, setFocusedCourseId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const query = searchParams.get("q");
+    const course = searchParams.get("course");
     if (query) {
       setQuestion(query);
+      window.setTimeout(() => inputRef.current?.focus(), 100);
+    }
+    if (course) {
+      setQuestion((current) => (current ? `@${course} ${current}` : `@${course} `));
       window.setTimeout(() => inputRef.current?.focus(), 100);
     }
   }, [searchParams]);
@@ -89,8 +138,15 @@ export function AskClient() {
     );
   }
 
-  const { answers, documents, chunks, profile } = data;
+  const { answers, documents, chunks, profile, courses, sessions } = data;
   const chronological = [...answers].reverse();
+  const mentioned = parseCourseMention(question, courses);
+  const focusedCourse =
+    courses.find((course) => course.id === focusedCourseId) ??
+    mentioned.course;
+  const activeSession = sessions.find(
+    (session) => !focusedCourse || session.courseId === focusedCourse.id,
+  );
 
   const askQuestion = async (raw: string) => {
     const text = raw.trim();
@@ -99,46 +155,154 @@ export function AskClient() {
     setQuestion("");
 
     try {
-      let answer = answerFromLibrary(text, chunks, documents);
-
-      if (online && profile?.aiMode === "server" && profile.backendUrl) {
-        try {
-          const response = await api.ask(profile.backendUrl, { question: text });
-          if (response.answer) {
-            answer = {
-              id: uid("ans"),
-              question: text,
-              answer: response.answer,
-              citations: response.citations ?? [],
-              createdAt: isoNow(),
-              pinned: false,
-              mode: "server",
-              confidence: response.confidence ?? "medium",
-              sourceCount: response.citations?.length ?? 0,
-            };
-          }
-        } catch {
-          toast("Server unavailable — answered from your on-device index.", {
-            description: "The answer is still grounded in your cached notes.",
-          });
-        }
-      }
-
-      await saveAnswer(answer);
-      if (answer.citations.length > 0) {
+      const agent = await createStudyAgent();
+      if (!agent) throw new Error("Your local profile is not ready yet.");
+      const result = await agent.ask({
+        question: text,
+        requestType,
+        attachments,
+        courseCode: focusedCourse?.code || mentioned.course?.code,
+      });
+      if (result.answer.citations.length > 0) {
         await awardQuestionXp();
       } else {
         toast("No supporting passage found", {
-          description: "Try a term from your notes, or index the relevant document first.",
+          description: focusedCourse
+            ? `Add ${focusedCourse.code || focusedCourse.title} materials, or attach the relevant page.`
+            : "Try a term from your notes, or index the relevant document first.",
         });
       }
+      if (result.quiz) {
+        toast("Grounded quiz ready", {
+          description: `${result.questions?.length ?? 0} questions saved from this material.`,
+        });
+      }
+      if (result.shouldRecommendVideos) {
+        void agent
+          .recommendVideos({
+            question: text,
+            courseCode: focusedCourse?.code || mentioned.course?.code,
+          })
+          .then(async (videos) => {
+            if (videos.recommendations.length > 0) {
+              await saveAnswer({
+                ...result.answer,
+                videoRecommendations: videos.recommendations,
+              });
+            }
+          })
+          .catch(() => {
+            // Videos are optional. A failed recommendation must not affect the answer.
+          });
+      }
+      setAttachments([]);
     } catch (error) {
-      toast("Could not save that answer", {
+      toast("Could not answer that question", {
         description: error instanceof Error ? error.message : "Try again in a moment.",
       });
     } finally {
       setBusy(false);
     }
+  };
+
+  const attachFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setAttachmentBusy(true);
+    try {
+      const agent = await createStudyAgent();
+      if (!agent) throw new Error("Your local profile is not ready yet.");
+      for (const file of Array.from(files)) {
+        if (file.type.startsWith("image/")) {
+          setOcrBusy(true);
+          const result = await recognizeImage(file);
+          setOcrDraft({
+            name: file.name,
+            text: result.text,
+            rawText: result.rawText,
+            confidence: result.confidence,
+          });
+          setOcrBusy(false);
+        } else {
+          const attachment = await agent.attachFile(file, {
+            courseId: focusedCourse?.id,
+            permanent: attachmentPermanent && Boolean(focusedCourse),
+          });
+          setAttachments((current) => [...current, attachment]);
+        }
+      }
+    } catch (error) {
+      toast("Could not attach that file", {
+        description: error instanceof Error ? error.message : "Try a smaller file or a photo.",
+      });
+    } finally {
+      setAttachmentBusy(false);
+      setOcrBusy(false);
+      if (uploadRef.current) uploadRef.current.value = "";
+      if (cameraRef.current) cameraRef.current.value = "";
+    }
+  };
+
+  const readSketch = async (blob: Blob) => {
+    setOcrBusy(true);
+    try {
+      const result = await recognizeImage(blob);
+      setOcrDraft({
+        name: "Handwritten sketch",
+        text: result.text,
+        rawText: result.rawText,
+        confidence: result.confidence,
+      });
+      setSketchOpen(false);
+    } catch (error) {
+      toast("Could not read that sketch", {
+        description: error instanceof Error ? error.message : "Try a clearer, darker sketch.",
+      });
+    } finally {
+      setOcrBusy(false);
+    }
+  };
+
+  const addOcrAsContext = async () => {
+    if (!ocrDraft) return;
+    setOcrBusy(true);
+    try {
+      const agent = await createStudyAgent();
+      if (!agent) throw new Error("Your local profile is not ready yet.");
+      const attachment = await agent.attachText({
+        name: ocrDraft.name,
+        text: ocrDraft.text,
+        courseId: focusedCourse?.id,
+        permanent: attachmentPermanent && Boolean(focusedCourse),
+      });
+      setAttachments((current) => [...current, attachment]);
+      setOcrDraft(null);
+      toast("OCR text attached", {
+        description: "It is now part of this question only.",
+      });
+    } catch (error) {
+      toast("Could not attach the OCR text", {
+        description: error instanceof Error ? error.message : "Try again.",
+      });
+    } finally {
+      setOcrBusy(false);
+    }
+  };
+
+  const useOcrAsQuestion = () => {
+    if (!ocrDraft) return;
+    setQuestion(ocrDraft.text);
+    setOcrDraft(null);
+    window.setTimeout(() => inputRef.current?.focus(), 100);
+  };
+
+  const focusCourse = (course: Course) => {
+    setFocusedCourseId(course.id);
+    setQuestion((current) => {
+      const parsed = parseCourseMention(current, courses);
+      const rest = parsed.mention ? current.replace(parsed.mention, " ").replace(/\s+/g, " ").trim() : current.trim();
+      return `@${course.code || course.title}${rest ? ` ${rest}` : " "}`;
+    });
+    window.setTimeout(() => inputRef.current?.focus(), 100);
   };
 
   return (
@@ -235,7 +399,155 @@ export function AskClient() {
           </div>
 
           <div className="border-t border-border bg-card p-3 sm:p-4">
+            {courses.length > 0 && (
+              <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setFocusedCourseId(null)}
+                  className={cn(
+                    "shrink-0 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors",
+                    !focusedCourse
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                  )}
+                  aria-pressed={!focusedCourse}
+                >
+                  All sources
+                </button>
+                {courses.map((course) => (
+                  <button
+                    key={course.id}
+                    type="button"
+                    onClick={() => focusCourse(course)}
+                    className={cn(
+                      "shrink-0 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors",
+                      focusedCourse?.id === course.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                    )}
+                    aria-pressed={focusedCourse?.id === course.id}
+                    title={course.title}
+                  >
+                    {course.code || course.title}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {REQUEST_TYPES.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  onClick={() => setRequestType(type.id)}
+                  disabled={busy}
+                  title={type.hint}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors disabled:opacity-50",
+                    requestType === type.id
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                  )}
+                  aria-pressed={requestType === type.id}
+                >
+                  {type.label}
+                </button>
+              ))}
+            </div>
+
+            {attachments.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {attachments.map((attachment) => (
+                  <span
+                    key={attachment.id}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-1 text-[10.5px] text-muted-foreground"
+                  >
+                    <FileText className="size-3 shrink-0" />
+                    <span className="max-w-[150px] truncate">{attachment.name}</span>
+                    <span className="text-[8.5px] uppercase tracking-wide text-primary">
+                      {attachment.temporary ? "temp" : "saved"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachments((current) =>
+                          current.filter((item) => item.id !== attachment.id),
+                        )
+                      }
+                      className="rounded-full p-0.5 text-muted-foreground hover:bg-card hover:text-foreground"
+                      aria-label={`Remove ${attachment.name}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <div className="flex items-end gap-2">
+              <div className="flex shrink-0 items-center gap-0.5 pb-0.5">
+                <input
+                  ref={uploadRef}
+                  type="file"
+                  multiple
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  className="sr-only"
+                  accept=".pdf,.doc,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.html,.htm,image/*"
+                  onChange={(event) => void attachFiles(event.target.files)}
+                />
+                <input
+                  ref={cameraRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  className="sr-only"
+                  onChange={(event) => void attachFiles(event.target.files)}
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-9 rounded-full"
+                  onClick={() => uploadRef.current?.click()}
+                  disabled={attachmentBusy || ocrBusy}
+                  aria-label="Attach a document or image"
+                  title="Attach a document or image"
+                >
+                  {attachmentBusy ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Attachment className="size-4" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-9 rounded-full"
+                  onClick={() => cameraRef.current?.click()}
+                  disabled={attachmentBusy || ocrBusy}
+                  aria-label="Take a photo of a question"
+                  title="Take a photo of a question"
+                >
+                  {ocrBusy ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-9 rounded-full"
+                  onClick={() => setSketchOpen(true)}
+                  disabled={attachmentBusy || ocrBusy}
+                  aria-label="Sketch a question"
+                  title="Sketch a question or diagram"
+                >
+                  <Pencil className="size-4" />
+                </Button>
+              </div>
+
               <Textarea
                 ref={inputRef}
                 value={question}
@@ -246,8 +558,12 @@ export function AskClient() {
                     void askQuestion(question);
                   }
                 }}
-                placeholder="Ask from your notes…"
-                className="max-h-36 min-h-[52px] resize-none rounded-2xl"
+                placeholder={
+                  focusedCourse
+                    ? `Ask ${focusedCourse.code || focusedCourse.title} from your notes…`
+                    : "Ask from your notes…"
+                }
+                className="max-h-36 min-h-[56px] resize-none rounded-2xl"
                 aria-label="Ask a question from your library"
               />
               <Button
@@ -260,9 +576,44 @@ export function AskClient() {
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
               </Button>
             </div>
-            <p className="mt-1.5 px-1 text-[10px] text-muted-foreground">
-              Enter to send · Shift+Enter for a new line · Answers never leave your sources.
-            </p>
+
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAttachmentPermanent((current) => !current)}
+                  disabled={!focusedCourse}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[9.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                    attachmentPermanent && focusedCourse
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border text-muted-foreground",
+                  )}
+                  aria-pressed={attachmentPermanent && Boolean(focusedCourse)}
+                  title={
+                    focusedCourse
+                      ? "Keep new attachments with this course instead of this question only"
+                      : "Choose a course first to save attachments permanently"
+                  }
+                >
+                  <Check className="size-3" />
+                  {attachmentPermanent && focusedCourse ? "Keeping with course" : "Keep with course"}
+                </button>
+                {focusedCourse && (
+                  <span className="text-[9.5px] text-muted-foreground">
+                    @{focusedCourse.code || focusedCourse.title}
+                  </span>
+                )}
+                {activeSession && (
+                  <span className="text-[9.5px] text-muted-foreground">reading block</span>
+                )}
+              </div>
+              <p className="text-[9.5px] text-muted-foreground">
+                {attachmentBusy || ocrBusy
+                  ? "Reading your attachment…"
+                  : "Enter to send · Shift+Enter for a new line"}
+              </p>
+            </div>
           </div>
         </Card>
 
@@ -341,6 +692,90 @@ export function AskClient() {
         </aside>
       </div>
 
+      <SketchpadDialog
+        open={sketchOpen}
+        onOpenChange={setSketchOpen}
+        onExport={readSketch}
+        busy={ocrBusy}
+      />
+
+      <Dialog
+        open={Boolean(ocrDraft)}
+        onOpenChange={(open) => {
+          if (!open) setOcrDraft(null);
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          {ocrDraft && (
+            <>
+              <DialogHeader>
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <Badge variant="butter" className="gap-1.5">
+                    <Camera className="size-3" />
+                    OCR draft
+                  </Badge>
+                  <Badge variant="outline">
+                    {Math.round(ocrDraft.confidence * 100)}% confidence
+                  </Badge>
+                </div>
+                <DialogTitle>Check the transcription before asking.</DialogTitle>
+                <DialogDescription>
+                  OCR can miss a symbol or a word. Edit the text below, then use it as your
+                  question or attach it as context for this answer.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-2">
+                <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                  {ocrDraft.name}
+                </p>
+                <Textarea
+                  value={ocrDraft.text}
+                  onChange={(event) =>
+                    setOcrDraft((current) =>
+                      current ? { ...current, text: event.target.value } : current,
+                    )
+                  }
+                  className="min-h-[220px] resize-y rounded-2xl font-mono text-[12px] leading-relaxed"
+                  aria-label="OCR transcription"
+                />
+                {ocrDraft.rawText && ocrDraft.rawText !== ocrDraft.text && (
+                  <details className="rounded-2xl border border-border bg-muted/30 p-3">
+                    <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">
+                      Show original OCR text
+                    </summary>
+                    <pre className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">
+                      {ocrDraft.rawText}
+                    </pre>
+                  </details>
+                )}
+              </div>
+
+              <DialogFooter className="flex-wrap gap-2">
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+                <Button
+                  variant="outline"
+                  onClick={() => void addOcrAsContext()}
+                  disabled={!ocrDraft.text.trim() || ocrBusy}
+                >
+                  <Attachment className="size-4" />
+                  Attach as context
+                </Button>
+                <Button
+                  onClick={useOcrAsQuestion}
+                  disabled={!ocrDraft.text.trim() || ocrBusy}
+                >
+                  <Send className="size-4" />
+                  Use as question
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent>
           {selected && (
@@ -380,6 +815,141 @@ export function AskClient() {
   );
 }
 
+function FlashcardDeck({
+  cards,
+  onCitation,
+}: {
+  cards: Flashcard[];
+  onCitation: (citation: Citation) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const card = cards[Math.min(index, cards.length - 1)];
+
+  if (!card) return null;
+  const citation = card.citation;
+  const goTo = (next: number) => {
+    setFlipped(false);
+    setIndex((next + cards.length) % cards.length);
+  };
+
+  return (
+    <div className="mt-3 rounded-2xl border border-border bg-card/70 p-3">
+      <div className="flex items-center justify-between gap-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+        <span className="flex items-center gap-1.5 text-primary">
+          <Cards className="size-3" />
+          Flashcards
+        </span>
+        <span>
+          {index + 1} / {cards.length}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setFlipped((current) => !current)}
+        className="mt-2 w-full rounded-2xl border border-border bg-muted/30 p-3 text-left transition-colors hover:border-primary/30"
+      >
+        <p className="text-[9px] font-medium uppercase tracking-[0.14em] text-primary">
+          {flipped ? "Answer" : "Prompt"}
+        </p>
+        <MathText
+          text={flipped ? card.back : card.front}
+          className="mt-1.5 block text-[12.5px] leading-relaxed"
+        />
+        <p className="mt-2 text-[9.5px] text-muted-foreground">
+          {flipped ? "Tap to hide the answer" : "Tap to reveal the answer"}
+        </p>
+      </button>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Button size="sm" variant="outline" onClick={() => goTo(index - 1)}>
+          Previous
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setFlipped((current) => !current)}>
+          {flipped ? "Hide" : "Reveal"}
+        </Button>
+        <Button size="sm" onClick={() => goTo(index + 1)}>
+          Next
+          <ArrowRight className="size-3.5" />
+        </Button>
+        {citation && (
+          <button
+            type="button"
+            onClick={() => onCitation(citation)}
+            className="ml-auto inline-flex max-w-full items-center gap-1 text-[9.5px] text-muted-foreground hover:text-foreground"
+          >
+            <FileText className="size-3 shrink-0" />
+            <span className="truncate">
+              {citation.documentName} · p. {citation.page}
+            </span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function formatViews(views: number): string {
+  if (views >= 1_000_000) {
+    return `${(views / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (views >= 1_000) {
+    return `${Math.round(views / 1_000)}K`;
+  }
+  return String(views);
+}
+
+function VideoRecommendations({ videos }: { videos: VideoRecommendation[] }) {
+  return (
+    <div className="mt-3 rounded-2xl border border-border bg-card/70 p-3">
+      <div className="flex items-center gap-1.5 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+        <Youtube className="size-3.5 text-coral" />
+        Watch if you need another angle
+      </div>
+      <div className="mt-2 space-y-2">
+        {videos.map((video) => (
+          <a
+            key={video.id}
+            href={video.url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex gap-2.5 rounded-xl border border-border bg-card/60 p-2 transition-colors hover:border-primary/30 hover:bg-primary-soft/20"
+          >
+            {video.thumbnail ? (
+              <img
+                src={video.thumbnail}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="h-14 w-24 shrink-0 rounded-lg object-cover"
+              />
+            ) : (
+              <span className="grid h-14 w-24 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                <Play className="size-5" />
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className="line-clamp-2 block text-[11.5px] font-medium leading-snug text-foreground">
+                {video.title}
+              </span>
+              <span className="mt-0.5 block text-[9.5px] text-muted-foreground">
+                {video.channel} · {formatViews(video.views)} views ·{" "}
+                {Math.round(video.likeRatio * 100)}% likes
+              </span>
+              <span className="mt-1 line-clamp-2 block text-[9.5px] leading-relaxed text-muted-foreground">
+                {video.reason}
+              </span>
+            </span>
+          </a>
+        ))}
+      </div>
+      <p className="mt-2 text-[9px] leading-relaxed text-muted-foreground">
+        These are optional explainers, not sources for the answer above. Citations still come only
+        from your library.
+      </p>
+    </div>
+  );
+}
+
 function AnswerBubble({
   answer,
   onCitation,
@@ -407,6 +977,41 @@ function AnswerBubble({
         text={answer.answer}
         className="block text-[13px] leading-relaxed text-foreground"
       />
+
+      {answer.attachments && answer.attachments.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {answer.attachments.map((attachment) => (
+            <span
+              key={attachment.id}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card/70 px-2 py-1 text-[9.5px] text-muted-foreground"
+            >
+              <Attachment className="size-3" />
+              <span className="max-w-[160px] truncate">{attachment.name}</span>
+              {attachment.temporary && <span className="text-[8px] uppercase text-primary">temp</span>}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {answer.flashcards && answer.flashcards.length > 0 && (
+        <FlashcardDeck cards={answer.flashcards} onCitation={onCitation} />
+      )}
+
+      {answer.quizId && (
+        <div className="mt-3">
+          <Button asChild size="sm">
+            <Link href={`/quiz/?id=${answer.quizId}`}>
+              <Play className="size-3.5" />
+              Start the grounded quiz
+              <ArrowRight className="size-3.5" />
+            </Link>
+          </Button>
+        </div>
+      )}
+
+      {answer.videoRecommendations && answer.videoRecommendations.length > 0 && (
+        <VideoRecommendations videos={answer.videoRecommendations} />
+      )}
 
       {!refused && (
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -503,10 +1108,22 @@ function AnswerBubble({
         <Badge variant={refused ? "coral" : answer.mode === "server" ? "lavender" : "mint"}>
           {refused ? "No supporting passage" : answer.mode === "server" ? "Server answer" : "On-device answer"}
         </Badge>
+        {answer.courseCode && <Badge variant="outline">{answer.courseCode}</Badge>}
+        {answer.requestType && answer.requestType !== "explain" && (
+          <Badge variant="outline">
+            {REQUEST_TYPES.find((type) => type.id === answer.requestType)?.label ??
+              answer.requestType}
+          </Badge>
+        )}
         {!refused && <span>{answer.sourceCount} source{answer.sourceCount === 1 ? "" : "s"}</span>}
         <span>·</span>
         <span>{relativeTime(answer.createdAt)}</span>
       </div>
+      {answer.agentNote && (
+        <p className="mt-1.5 text-[9.5px] leading-relaxed text-muted-foreground">
+          {answer.agentNote}
+        </p>
+      )}
     </div>
   );
 }

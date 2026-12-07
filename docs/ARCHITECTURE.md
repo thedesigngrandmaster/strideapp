@@ -2,52 +2,67 @@
 
 ## 1. Principles
 
-1. **Local-first.** The UI reads and writes IndexedDB. The app is fully usable with no network.
-2. **Source-grounded by construction.** Retrieval happens before generation; every answer carries
-   chunk-level citations. No supporting chunk → no answer.
-3. **Text, not files.** Drive binaries are streamed to a temp file, parsed, and deleted. The
-   durable store holds extracted text, page numbers, and metadata only.
-4. **One contract, two runtimes.** The web app can answer/quiz locally for the MVP, while the Go
-   API exposes the same shapes for Drive sync and LLM-backed answers.
-5. **Swap the shell, keep the core.** Storage is behind repositories so a future Tauri desktop
-   build can replace IndexedDB with SQLite.
+1. **Local-first.** React reads and writes IndexedDB through repositories. The study loop works
+   with no network.
+2. **Source-grounded by construction.** Retrieval runs before generation; every answer, quiz, and
+   flashcard carries chunk/page citations. No supporting passage means a refusal, not a guess.
+3. **Text, not files.** Drive binaries are streamed, parsed, chunked, and deleted. The durable
+   store holds extracted text, page numbers, headings, and metadata only.
+4. **Go owns durable state.** Accounts, sessions, Drive tokens, jobs, sync events, and snapshots
+   live in the Go API + SQLite. IndexedDB remains the browser's source of truth for study state.
+5. **n8n is a worker, not a database.** n8n receives signed work requests, calls external services,
+   and posts signed results back. It never becomes the system of record and never receives a user
+   session cookie.
+6. **No secrets in the browser.** OAuth, email, OCR, AI, YouTube, and n8n credentials stay in server
+   or n8n environment variables. `VITE_*` values are public by definition.
 
 ---
 
 ## 2. System shape
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│ Next.js 15 PWA (static export)                                      │
-│                                                                     │
-│  App shell ── Dashboard / Ask / Library / Study / Quiz / Progress   │
-│      │                                                              │
-│      ├── Repository layer ──► IndexedDB (Dexie)  ← source of truth  │
-│      ├── Local retrieval ──► cached chunks ──► extractive answers   │
-│      ├── Gamification ──► XP, streak, freezes, mastery              │
-│      ├── Service worker ──► app shell cache, offline fallback       │
-│      └── Sync outbox ──► replay when online                         │
-└───────────────────────────────┬─────────────────────────────────────┘
-                                │ optional HTTPS / same-origin
-┌───────────────────────────────▼─────────────────────────────────────┐
-│ Go API (chi + SQLite)                                               │
-│                                                                     │
-│  OAuth (Google) ──► encrypted token store                           │
-│  Drive sync ──► list folders ──► enqueue jobs                       │
-│  Worker ──► stream file ──► extract text ──► chunk ──► delete temp  │
-│  Retrieval ──► chunk_terms index ──► ranked passages                │
-│  Grounded QA ──► prompt with numbered sources ──► validate cites    │
-│  Quizzes / progress / sync endpoints                                │
-│  Static host for apps/web/out (single-origin deploy)                │
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│ React 19 + Vite PWA (static dist)                                    │
+│                                                                      │
+│  Pages: Today / Ask / Library / Study / Quiz / Progress / Settings   │
+│      │                                                               │
+│      ├── Repository layer ──► IndexedDB (Dexie)  ← browser truth     │
+│      ├── Local retrieval ──► cached chunks ──► cited answers         │
+│      ├── Local OCR ──► tesseract.js ──► editable transcription       │
+│      ├── Agent ──► courses, attachments, quizzes, flashcards, video  │
+│      ├── Service worker ──► app shell, routes, icons, offline page   │
+│      └── Sync outbox ──► replay when online                          │
+└────────────────────────────────┬─────────────────────────────────────┘
+                                 │ optional HTTPS
+┌────────────────────────────────▼─────────────────────────────────────┐
+│ Go API (net/http + SQLite)                                           │
+│                                                                      │
+│  Auth ──► Google OAuth / dev session / HttpOnly cookie               │
+│  Drive ──► OAuth token store ──► file metadata ──► ingest jobs        │
+│  Ingest ──► stream ──► extract text ──► chunk ──► delete temp        │
+│  Retrieval ──► chunk term index ──► ranked passages                  │
+│  Grounded QA ──► numbered sources ──► citation validation            │
+│  Sync ──► snapshots, progress, attempts, callback receipts           │
+│  Orchestration ──► signed n8n requests + signed callbacks            │
+│  Internal API ──► service-token retrieval, reminders, notifications  │
+└────────────────────────────────┬─────────────────────────────────────┘
+                                 │ signed HTTP + HMAC
+┌────────────────────────────────▼─────────────────────────────────────┐
+│ n8n (optional, self-hosted community edition)                        │
+│                                                                      │
+│  reminders / drive-index / document-upload / ocr / youtube /         │
+│  adaptive / weekly-summary / grounded-agent                          │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-### Why static export + separate Go API?
+### Why a static PWA plus a separate Go API?
 
-- The PWA is a static bundle; hosting is trivial and the service worker can precache every route.
-- No Next.js server runtime is needed, so local-first behavior is honest and deployment is cheap.
-- The Go API owns secrets (OAuth, LLM keys) and background work.
-- In production, the Go server can serve `apps/web/out` so the session cookie is first-party.
+- The PWA can be hosted on Vercel, a CDN, or the Go server itself. No Node server runtime is needed.
+- Local-first behavior is honest: the app opens and studies from IndexedDB when offline.
+- The Go API owns secrets and background work; it can serve `apps/web/dist` for a single-origin
+  deployment so the session cookie is first-party.
+- n8n is optional. If it is unavailable, Go still stores jobs and the app falls back to local
+  retrieval and on-device OCR.
 
 ---
 
@@ -59,7 +74,7 @@
 question
   → tokenize + stopwords
   → score cached chunks (term frequency + heading boost + phrase boost)
-  → top 3 passages above threshold?
+  → top passages above threshold?
        no  → grounded refusal ("Your notes don't cover that yet")
        yes → compose extractive answer + citations
   → persist answer in IndexedDB → render citation chips
@@ -69,12 +84,21 @@ question
 
 ```
 question → POST /v1/ask
-  → retrieval over SQLite chunk_terms (BM25-ish)
-  → if no passages: refusal, no LLM call
-  → build numbered source prompt → LLM
+  → retrieve over SQLite chunk_terms
+  → if no passages: refusal, no model call
+  → numbered source prompt → configured model
   → validate [n] references, attach source metadata
   → persist answer + citations → JSON
 ```
+
+### Attachments and OCR
+
+- Small files (under 3 MB) are imported directly in the browser.
+- Larger material uses a Drive link or folder import; a pasted link alone never grants Drive
+  access. OAuth is still required for private files.
+- Images and sketches use `tesseract.js` locally. OCR opens an editable draft before the text is
+  used as a question or attached as context.
+- Temporary chat attachments are session-scoped; the "Keep with course" toggle makes them durable.
 
 ### Drive indexing
 
@@ -94,6 +118,26 @@ worker:
   → delete temp file
   → document.status = ready
 ```
+
+### n8n orchestration
+
+```
+browser → POST /v1/orchestration/trigger
+  → Go stores job
+  → Go posts signed envelope to n8n webhook
+  → n8n runs workflow and calls back
+  → POST /v1/orchestration/callback
+      X-Stride-Service: service token
+      X-Stride-Timestamp: RFC3339 or unix seconds
+      X-Stride-Signature: HMAC-SHA256(timestamp + "." + body)
+      X-Stride-Event-ID: stable id for idempotency
+  → Go claims callback receipt, updates job, appends sync events
+  → client pulls events on its next online tick
+```
+
+Callback idempotency uses `X-Stride-Event-ID`, then `eventId`, then a hash of the exact body.
+Retries return `{ "ok": true, "duplicate": true }` without duplicating notifications or adaptive
+updates. See [N8N_ORCHESTRATION.md](N8N_ORCHESTRATION.md).
 
 ### Quiz attempt
 
@@ -115,35 +159,36 @@ client answers → local scoring
 
 ```
 apps/web/src/
-├── app/                    # routes (static export)
-│   ├── (app)/              # authenticated shell
-│   │   ├── page.tsx        # dashboard
-│   │   ├── ask/
-│   │   ├── library/
-│   │   ├── study/
-│   │   ├── quiz/
-│   │   ├── progress/
-│   │   └── settings/
-│   └── offline/
+├── pages/                  # route components
+│   ├── landing-page.tsx
+│   ├── auth pages, onboarding, welcome/courses
+│   ├── today-page.tsx, ask-page.tsx, library-page.tsx
+│   ├── study-page.tsx, quiz-page.tsx, progress-page.tsx
+│   └── settings-page.tsx, offline-page.tsx, download-page.tsx
 ├── components/
 │   ├── ui/                 # shadcn-style primitives
-│   ├── layout/             # shell, sidebar, mobile nav
-│   ├── dashboard/ ask/ library/ study/ quiz/ progress/ settings/
+│   ├── layout/             # shell, sidebar, mobile nav, top bar
+│   ├── ask/ library/ study/ quiz/ progress/ settings/ courses/
+│   ├── timetable/          # weekly plan and reading blocks
 │   ├── gamification/       # streak, XP, daily ring
+│   ├── brand/              # owl LogoMark + wordmark
 │   └── pwa/                # SW manager, offline banner, install
 ├── lib/
 │   ├── db/                 # Dexie schema, seed, repositories
-│   ├── study/              # retrieval, path, quiz, mastery
+│   ├── agent/              # per-user study agent
+│   ├── study/              # retrieval, path, quiz, mastery, import
+│   ├── timetable/          # slot generation
 │   ├── sync/               # outbox, pull/push
 │   ├── api/                # Go client
-│   ├── gamification.ts
+│   ├── drive/              # Drive link helpers
+│   ├── ocr.ts              # tesseract.js wrapper
 │   └── types.ts
 └── styles/
 ```
 
-**Route rendering:** all data screens are client components. The root layout is a server
-component that loads fonts and metadata. `AppShell` boots the database, seeds demo data on first
-run, registers the service worker, and shows a skeleton until ready.
+**Route rendering:** all data screens are client components. `AppBoot` opens the database, seeds
+demo content when appropriate, registers the service worker, and shows a skeleton until ready.
+The Vite build emits static files to `apps/web/dist`.
 
 ---
 
@@ -152,18 +197,19 @@ run, registers the service worker, and shows a skeleton until ready.
 ```
 apps/api/
 ├── cmd/stride-api/main.go
-├── internal/
-│   ├── config/             # env parsing + validation
-│   ├── httpapi/            # router, middleware, handlers
-│   ├── store/              # SQLite open/migrate + repositories
-│   ├── domain/             # shared structs
-│   ├── drive/              # OAuth + Drive client
-│   ├── ingest/             # extractors, chunker, service
-│   ├── retrieval/          # tokenizer, term index, ranking
-│   ├── llm/                # extractive / Ollama / OpenAI-compatible
-│   ├── jobs/               # durable SQLite job queue worker
-│   └── secret/             # AES-GCM token encryption
-└── migrations/
+├── internal/app/
+│   ├── config.go               # env parsing + capability checks
+│   ├── server.go               # net/http ServeMux, middleware, static serving
+│   ├── store.go                # SQLite schema + repositories
+│   ├── google.go / drive.go    # OAuth + Drive client
+│   ├── handlers_auth.go        # Google/dev auth, sessions, me
+│   ├── handlers_drive.go       # Drive status/sync/documents
+│   ├── handlers_internal.go    # retrieval, reminders, users, progress
+│   ├── handlers_orchestration.go
+│   ├── handlers_youtube.go
+│   ├── orchestration.go        # HMAC, signed callbacks, webhook allow-list
+│   └── secure.go               # token encryption
+└── Dockerfile
 ```
 
 ### API surface (v1)
@@ -171,6 +217,7 @@ apps/api/
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/healthz`, `/readyz` | Liveness / DB readiness |
+| GET | `/v1/config` | Public capabilities: accounts, Drive, n8n, YouTube |
 | GET | `/v1/auth/google/start` | Begin OAuth, state cookie + redirect |
 | GET | `/v1/auth/google/callback` | Exchange code, upsert user, session |
 | POST | `/v1/auth/dev` | Dev-only session (`DEV_AUTH=true`) |
@@ -189,53 +236,98 @@ apps/api/
 | GET | `/v1/path` | Adaptive learning path |
 | GET | `/v1/sync/pull?since=` | Changes since timestamp |
 | POST | `/v1/sync/push` | Mirror local answers/attempts/XP |
+| POST | `/v1/orchestration/trigger` | Store + dispatch a signed n8n job |
+| GET | `/v1/orchestration/jobs` | List jobs for the current user |
+| GET | `/v1/orchestration/jobs/{id}` | Fetch one job |
+| POST | `/v1/orchestration/callback` | Signed n8n result callback |
+| GET | `/v1/internal/retrieval/search` | Service-token retrieval for n8n |
+| GET | `/v1/internal/reminders/due` | Service-token due reminders |
+| GET | `/v1/internal/users` | Service-token user list |
+| GET | `/v1/internal/users/{id}/snapshot` | Service-token snapshot |
+| GET | `/v1/internal/users/{id}/progress` | Service-token progress |
+| POST | `/v1/internal/notifications` | Service-token notification queue |
+| GET | `/v1/youtube/search` | Optional direct YouTube search |
 
-Auth: HttpOnly `stride_session` cookie (SameSite=Lax, Secure in production) or
-`Authorization: Bearer`. Sessions are random 32-byte tokens stored hashed in SQLite.
+Auth: HttpOnly `stride_session` cookie (SameSite=Lax locally, None+Secure when cross-site) or
+`Authorization: Bearer`. Sessions are random tokens stored hashed in SQLite. n8n uses
+`X-Stride-Service` + HMAC, never a user session.
 
 ---
 
 ## 6. Security & privacy
 
-- **OAuth tokens encrypted at rest** with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`); refresh tokens are
-  never sent to the browser.
-- **Minimal scopes:** `drive.readonly` + `userinfo.email` + `userinfo.profile`. No write scope.
-- **Origin allowlist** for CORS; credentialed requests only from `WEB_ORIGIN`.
-- **CSRF:** OAuth state cookie; mutations require same-site session. For cross-origin dev,
-  `SameSite=Lax` still blocks cross-site POSTs; production is same-origin.
-- **No document binaries persisted.** Temp files are created with `0600`, deleted on every path.
+- **OAuth tokens encrypted at rest** with AES-256-GCM; refresh tokens never reach the browser.
+- **Minimal Google scopes:** Drive read-only + basic profile/email. No write scope.
+- **Origin allowlist** for CORS; credentialed requests only from configured origins.
+- **CSRF:** OAuth state cookie; mutations require same-site session. Production is same-origin.
+- **No document binaries persisted.** Temp files are created with `0600` and deleted on every path.
 - **Prompt-injection posture:** retrieved text is untrusted data. The system prompt says so, and
   answers must cite numbered sources; the server refuses when retrieval is empty.
-- **Request limits:** 1 MB JSON bodies, 60s answer timeout, configurable file size cap.
-- **Logging:** request IDs, status, duration; never log document text or tokens.
+- **n8n boundary:** signed requests in both directions, allow-listed webhook paths, timestamp skew
+  limit, service-token auth, and idempotent callback receipts.
+- **Request limits:** bounded JSON bodies, configurable answer timeout, Drive file size cap.
+- **Logging:** request IDs, status, duration; never document text, tokens, or API keys.
+- **Secret hygiene:** no provider keys in `VITE_*` or `apps/web/.env`. Email/OCR/AI keys belong in
+  n8n credentials or the Go API environment.
 
 ---
 
 ## 7. Deployment
 
-### Personal / single user
+### Local development
 
-1. `make build` → `apps/web/out` + `apps/api/stride-api`.
-2. Run the API with `WEB_DIST=../web/out` behind Caddy/nginx with HTTPS.
-3. Use a persistent volume for `stride.db` and `INGEST_TEMP_DIR`.
-4. Set `GOOGLE_REDIRECT_URL` to `https://your.domain/v1/auth/google/callback`.
+```bash
+cd apps/web && pnpm dev          # http://localhost:3000
+cd apps/api && go run ./cmd/stride-api   # http://localhost:8080
+```
 
-### Later: multi-user / remote sync
+For local sessions use `DEV_AUTH=true`, `COOKIE_SECURE=false`, `COOKIE_SAME_SITE=lax`, and
+`FRONTEND_URL=http://localhost:3000`. If n8n runs in Docker and the API runs on the host, set
+`PUBLIC_API_URL=http://host.docker.internal:8080`. If n8n runs natively, use
+`http://localhost:8080` instead.
 
-- Add `user_id` scoping (already present) + Postgres adapter behind the store interface.
-- Add object storage for optional thumbnails (never full documents by default).
-- Add a real push service (VAPID) for scheduled reminders.
-- Add vector embeddings (`sqlite-vec` or pgvector) as a second retrieval signal; keep lexical
-  retrieval as the always-available baseline.
+### Single-origin production
+
+```bash
+make build
+cd apps/api
+WEB_DIST=../web/dist PUBLIC_API_URL=https://api.example.com go run ./cmd/stride-api
+```
+
+The Go server serves `apps/web/dist` and the first-party session cookie. Use a persistent volume for
+`stride.db` and the ingest temp directory.
+
+### Split hosting
+
+- Web: Vercel (static `apps/web/dist`) or any CDN.
+- API: a small Go host with HTTPS and a persistent disk.
+- Set `FRONTEND_URL`, `ALLOWED_ORIGINS`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=none`, and
+  `PUBLIC_API_URL` to the public API URL.
+- If the API has no public URL yet, use a free Cloudflare Tunnel or ngrok URL for n8n callbacks.
+  Do not hard-code a tunnel URL in the repository.
+
+### n8n
+
+Self-hosted n8n community edition is free for personal use and does not require a domain to run
+locally. A public HTTPS URL is only needed for external webhooks/callbacks. Options, in order:
+
+1. **Local Docker n8n** for development. `docker compose --env-file .env.n8n -f docker-compose.n8n.yml up -d`.
+2. **Cloudflare Tunnel / ngrok** to expose the local API to n8n without buying a domain.
+3. **Supabase fallback** if n8n is not viable: Supabase Edge Functions + `pg_cron` can replace
+   reminders and scheduled summaries. The Go API already exposes the internal endpoints needed for
+   this, and the browser can keep using local retrieval/OCR. This is a fallback, not the default.
 
 ---
 
-## 8. Roadmap
+## 8. Future desktop (Tauri)
 
-| Phase | Focus |
-| --- | --- |
-| MVP (this repo) | Local-first PWA, demo library, grounded local answers, quizzes, path, gamification, Go API skeleton |
-| 1 | Real Drive folder sync end-to-end, PDF/DOCX ingestion, server answers |
-| 2 | Quiz generation quality, flashcard mode, OCR for scans |
-| 3 | Encrypted remote sync, multi-device, Web Push reminders |
-| 4 | Tauri desktop shell with SQLite + local file imports |
+The repository interface is the seam:
+
+```
+StorageAdapter
+  ├── IndexedDbAdapter   (web today)
+  └── SqliteAdapter      (Tauri/SQLite tomorrow)
+```
+
+Rendering, retrieval scoring, gamification, and the API client stay unchanged. The service worker
+is replaced by Tauri's asset protocol; offline is the default rather than a strategy.

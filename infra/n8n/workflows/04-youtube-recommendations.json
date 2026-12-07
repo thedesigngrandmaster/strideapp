@@ -1,0 +1,169 @@
+{
+  "name": "04 · YouTube explainer recommendations",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "stride/youtube",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "id": "c1fbfc35-e3ff-4e41-a881-501da5e97cb6",
+      "name": "Stride YouTube event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const input = $json;\nconst userId = input.userId || input.body?.userId;\nconst jobId = input.jobId || input.body?.jobId || input.headers?.['x-stride-job'] || '';\nif (!userId) {\n  throw new Error('Missing userId in orchestration envelope');\n}\nconst payload = input.payload || input.body?.payload || {};\nreturn [{\n  json: {\n    userId,\n    jobId,\n    event: input.event || 'youtube.completed',\n    payload,\n    callbackUrl: input.callbackUrl || `${$env.STRIDE_API_URL}/v1/orchestration/callback`,\n  },\n}];"
+      },
+      "id": "32a34890-cb1c-408c-b75a-19572da875b5",
+      "name": "Validate event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.STRIDE_API_URL}}/v1/youtube/search?q={{encodeURIComponent($json.payload.query || '')}}&course={{encodeURIComponent($json.payload.courseCode || '')}}&limit=3",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "148be6c8-17c0-4cf6-b6b3-19ef6c0cc7db",
+      "name": "Quality-filter YouTube",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('crypto');\nconst payload = $('Validate event').first().json;\nconst result = $json;\nconst event = payload.event || 'workflow.completed';\nconst callback = {\n  jobId: payload.jobId,\n  userId: payload.userId,\n  status: 'completed',\n  event,\n  result,\n  syncEvents: [{ type: event, payload: result }],\n};\nconst body = JSON.stringify(callback);\nconst timestamp = new Date().toISOString();\nconst signature = crypto\n  .createHmac('sha256', $env.STRIDE_WEBHOOK_SECRET)\n  .update(`${timestamp}.${body}`)\n  .digest('hex');\nreturn [{ json: { body, timestamp, signature, eventId: `${event}:${payload.jobId}` } }];"
+      },
+      "id": "e461ebb3-d910-47c5-b212-c846ba994e5a",
+      "name": "Compose recommendations",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.STRIDE_API_URL}}/v1/orchestration/callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stride-Service",
+              "value": "={{$env.STRIDE_SERVICE_TOKEN}}"
+            },
+            {
+              "name": "X-Stride-Timestamp",
+              "value": "={{$json.timestamp}}"
+            },
+            {
+              "name": "X-Stride-Signature",
+              "value": "={{$json.signature}}"
+            },
+            {
+              "name": "X-Stride-Event-ID",
+              "value": "={{$json.eventId}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{$json.body}}",
+        "options": {}
+      },
+      "id": "94d8a843-740d-425e-809b-2eece3a50f6c",
+      "name": "Signed callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Stride YouTube event": {
+      "main": [
+        [
+          {
+            "node": "Validate event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate event": {
+      "main": [
+        [
+          {
+            "node": "Quality-filter YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quality-filter YouTube": {
+      "main": [
+        [
+          {
+            "node": "Compose recommendations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose recommendations": {
+      "main": [
+        [
+          {
+            "node": "Signed callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "50237247-af04-47a1-a60d-29bded3828a7",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

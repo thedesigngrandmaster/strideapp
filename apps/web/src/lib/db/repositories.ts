@@ -3,9 +3,12 @@ import { DAILY_GOAL_DEFAULT, MASTERY, XP } from "@/lib/constants";
 import { dateKey, isoNow, todayKey } from "@/lib/date";
 import { advanceStreak, levelFromXp, type StreakUpdate } from "@/lib/gamification";
 import { db } from "@/lib/db/database";
+import { normalizeCourse, normalizeCourses } from "@/lib/courses";
 import type {
+  AgentMemory,
   AttemptAnswer,
   Chunk,
+  Course,
   LearningPath,
   OutboxItem,
   PathStep,
@@ -13,15 +16,22 @@ import type {
   Quiz,
   QuizAttempt,
   QuizQuestion,
+  ReadingSession,
+  SessionAttachment,
   StudyAnswer,
   StudyDocument,
+  TimetablePlan,
+  TimetableSlot,
   Topic,
+  WeakArea,
   XpEvent,
 } from "@/lib/types";
 import { clamp, uid } from "@/lib/utils";
 
 export async function getProfile(): Promise<Profile | undefined> {
-  return db.profile.get("me");
+  const profile = await db.profile.get("me");
+  if (!profile) return undefined;
+  return { ...profile, courses: normalizeCourses(profile.courses) };
 }
 
 export async function updateProfile(patch: Partial<Profile>): Promise<void> {
@@ -90,6 +100,239 @@ export async function listAttempts(): Promise<QuizAttempt[]> {
 
 export async function listTopics(): Promise<Topic[]> {
   return db.topics.toArray();
+}
+
+export async function getCourse(id: string): Promise<Course | undefined> {
+  const profile = await getProfile();
+  const course = profile?.courses?.find((item) => item.id === id);
+  return course ? normalizeCourse(course) : undefined;
+}
+
+export async function listCourses(): Promise<Course[]> {
+  return normalizeCourses((await getProfile())?.courses);
+}
+
+export async function saveCourse(input: Course): Promise<Course> {
+  const course = normalizeCourse({ ...input, updatedAt: isoNow() });
+  const profile = await getProfile();
+  if (!profile) throw new Error("Profile not initialized");
+  const existing = normalizeCourses(profile.courses);
+  const courses = existing.some((item) => item.id === course.id)
+    ? existing.map((item) => (item.id === course.id ? course : item))
+    : [...existing, course];
+  await updateProfile({ courses });
+  await enqueueOutbox("course", "upsert", course);
+  return course;
+}
+
+export async function deleteCourse(courseId: string): Promise<void> {
+  const profile = await getProfile();
+  if (!profile) return;
+  const courses = normalizeCourses(profile.courses).filter((course) => course.id !== courseId);
+  await db.transaction(
+    "rw",
+    [
+      db.profile,
+      db.timetableSlots,
+      db.readingSessions,
+      db.sessionAttachments,
+      db.documents,
+      db.chunks,
+    ],
+    async () => {
+      await db.profile.update("me", { courses });
+      await db.timetableSlots.where("courseId").equals(courseId).delete();
+      const sessions = await db.readingSessions.where("courseId").equals(courseId).toArray();
+      const sessionIds = sessions.map((session) => session.id);
+      if (sessionIds.length > 0) {
+        await db.readingSessions.bulkDelete(sessionIds);
+        await db.sessionAttachments.where("sessionId").anyOf(sessionIds).delete();
+      }
+      const temporary = await db.documents
+        .filter((document) => document.courseId === courseId && Boolean(document.temporary))
+        .toArray();
+      if (temporary.length > 0) {
+        const ids = temporary.map((document) => document.id);
+        await db.documents.bulkDelete(ids);
+        await db.chunks.where("documentId").anyOf(ids).delete();
+      }
+      await db.documents
+        .filter((document) => document.courseId === courseId)
+        .modify({ courseId: undefined });
+    },
+  );
+  await enqueueOutbox("course", "delete", { id: courseId });
+}
+
+export async function assignDocumentsToCourse(
+  courseId: string,
+  documentIds: string[],
+): Promise<void> {
+  const course = await getCourse(courseId);
+  if (!course) return;
+  const unique = Array.from(new Set(documentIds));
+  await db.documents
+    .where("id")
+    .anyOf(unique)
+    .modify({ courseId, temporary: false, sessionId: undefined });
+  await saveCourse({ ...course, documentIds: unique });
+}
+
+export async function getTimetablePlan(): Promise<TimetablePlan | undefined> {
+  return db.timetablePlans.get("active");
+}
+
+export async function listTimetableSlots(): Promise<TimetableSlot[]> {
+  const slots = await db.timetableSlots.toArray();
+  return slots.sort((a, b) => a.day - b.day || a.startMinute - b.startMinute);
+}
+
+export async function saveTimetable(
+  plan: TimetablePlan,
+  slots: TimetableSlot[],
+): Promise<void> {
+  await db.transaction("rw", [db.timetablePlans, db.timetableSlots], async () => {
+    await db.timetablePlans.put(plan);
+    await db.timetableSlots.clear();
+    if (slots.length > 0) await db.timetableSlots.bulkPut(slots);
+  });
+  await enqueueOutbox("timetable", "replace", { plan, slots });
+}
+
+export async function clearTimetable(): Promise<void> {
+  await db.transaction("rw", [db.timetablePlans, db.timetableSlots], async () => {
+    await db.timetablePlans.clear();
+    await db.timetableSlots.clear();
+  });
+  await enqueueOutbox("timetable", "delete", { id: "active" });
+}
+
+export async function listReadingSessions(): Promise<ReadingSession[]> {
+  return db.readingSessions.orderBy("startedAt").reverse().toArray();
+}
+
+export async function getActiveReadingSession(
+  courseId?: string,
+  date = todayKey(),
+): Promise<ReadingSession | undefined> {
+  const sessions = await db.readingSessions
+    .where("date")
+    .equals(date)
+    .filter((session) => session.status === "active")
+    .toArray();
+  return courseId ? sessions.find((session) => session.courseId === courseId) : sessions[0];
+}
+
+export async function startReadingSession(input: {
+  courseId: string;
+  slotId?: string;
+  date?: string;
+}): Promise<ReadingSession> {
+  const date = input.date ?? todayKey();
+  const existing = await db.readingSessions
+    .where("[courseId+date]")
+    .equals([input.courseId, date])
+    .filter((session) => session.status === "active")
+    .first();
+  if (existing) return existing;
+
+  const session: ReadingSession = {
+    id: uid("session"),
+    courseId: input.courseId,
+    slotId: input.slotId,
+    date,
+    status: "active",
+    startedAt: isoNow(),
+    attachmentDocumentIds: [],
+  };
+  await db.readingSessions.put(session);
+  await enqueueOutbox("readingSession", "start", session);
+  return session;
+}
+
+export async function endReadingSession(sessionId: string): Promise<void> {
+  const session = await db.readingSessions.get(sessionId);
+  if (!session) return;
+  const updated: ReadingSession = { ...session, status: "completed", endedAt: isoNow() };
+  await db.readingSessions.put(updated);
+  await enqueueOutbox("readingSession", "end", updated);
+}
+
+export async function addSessionAttachment(
+  attachment: SessionAttachment,
+): Promise<void> {
+  await db.sessionAttachments.put(attachment);
+  const session = await db.readingSessions.get(attachment.sessionId);
+  if (session) {
+    await db.readingSessions.update(session.id, {
+      attachmentDocumentIds: Array.from(
+        new Set([...session.attachmentDocumentIds, ...(attachment.documentId ? [attachment.documentId] : [])]),
+      ),
+    });
+  }
+}
+
+export async function listSessionAttachments(sessionId: string): Promise<SessionAttachment[]> {
+  return db.sessionAttachments.where("sessionId").equals(sessionId).sortBy("createdAt");
+}
+
+export async function makeSessionAttachmentPermanent(
+  attachmentId: string,
+  courseId: string,
+): Promise<void> {
+  const attachment = await db.sessionAttachments.get(attachmentId);
+  if (!attachment) return;
+  const course = await getCourse(courseId);
+  if (attachment.documentId) {
+    await db.documents.update(attachment.documentId, {
+      temporary: false,
+      sessionId: undefined,
+      courseId,
+      folder: course?.code ? `${course.code} materials` : "Course materials",
+    });
+    if (course) {
+      await saveCourse({
+        ...course,
+        documentIds: Array.from(new Set([...course.documentIds, attachment.documentId])),
+      });
+    }
+  }
+  await db.sessionAttachments.update(attachmentId, { temporary: false });
+}
+
+export async function getAgentMemory(): Promise<AgentMemory> {
+  const existing = await db.agentMemory.get("me");
+  if (existing) return existing;
+  return {
+    id: "me",
+    weakAreas: [],
+    totalQuestions: 0,
+    updatedAt: isoNow(),
+  };
+}
+
+export async function saveAgentMemory(memory: AgentMemory): Promise<void> {
+  await db.agentMemory.put({ ...memory, id: "me", updatedAt: isoNow() });
+}
+
+export async function recordWeakAreas(weakAreas: WeakArea[]): Promise<void> {
+  if (weakAreas.length === 0) return;
+  const memory = await getAgentMemory();
+  const merged = new Map(memory.weakAreas.map((area) => [area.id, area]));
+  for (const area of weakAreas) merged.set(area.id, area);
+  await saveAgentMemory({ ...memory, weakAreas: Array.from(merged.values()) });
+}
+
+export async function recordAgentQuestion(courseCode?: string): Promise<void> {
+  const memory = await getAgentMemory();
+  await saveAgentMemory({
+    ...memory,
+    totalQuestions: memory.totalQuestions + 1,
+    lastQuestionAt: isoNow(),
+  });
+  if (courseCode) {
+    await enqueueOutbox("agent", "question", { courseCode, at: isoNow() });
+  }
 }
 
 export async function listXpEvents(): Promise<XpEvent[]> {
@@ -190,7 +433,7 @@ export async function recordQuizAttempt(input: {
   const profileBefore = await db.profile.get("me");
   const levelBefore = levelFromXp(profileBefore?.xp ?? 0);
 
-  return db.transaction(
+  const result = await db.transaction(
     "rw",
     [db.attempts, db.topics, db.paths, db.profile, db.xpEvents],
     async () => {
@@ -291,6 +534,24 @@ export async function recordQuizAttempt(input: {
       };
     },
   );
+
+  await recordWeakAreas(
+    result.topicsUpdated.map((topic) => ({
+      id: `weak_${topic.id}`,
+      courseId: topic.courseId,
+      courseCode: topic.courseCode,
+      topic: topic.name,
+      mastery: topic.mastery,
+      attempts: topic.attempts,
+      correct: topic.correct,
+      lastSeenAt: now,
+      reason:
+        topic.mastery < 45
+          ? "Recent quiz answers show this topic needs a gentler review."
+          : "Keep this topic warm with a short check.",
+    })),
+  );
+  return result;
 }
 
 export async function completePathStep(stepId: string): Promise<{

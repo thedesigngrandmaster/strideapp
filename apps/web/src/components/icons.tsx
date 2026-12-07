@@ -4,9 +4,15 @@ import {
   AppleIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  AttachmentIcon,
   Award01Icon,
   BellIcon,
   BookOpen01Icon,
+  CameraIcon,
+  EraserIcon,
+  PencilIcon,
+  VideoIcon,
+  YoutubeIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
   Cancel01Icon,
@@ -84,9 +90,15 @@ function icon(source: IconSvgElement) {
 export const Apple = icon(AppleIcon);
 export const ArrowLeft = icon(ArrowLeft01Icon);
 export const ArrowRight = icon(ArrowRight01Icon);
+export const Attachment = icon(AttachmentIcon);
 export const Award = icon(Award01Icon);
 export const Bell = icon(BellIcon);
 export const BookOpen = icon(BookOpen01Icon);
+export const Camera = icon(CameraIcon);
+export const Eraser = icon(EraserIcon);
+export const Pencil = icon(PencilIcon);
+export const Video = icon(VideoIcon);
+export const Youtube = icon(YoutubeIcon);
 export const CalendarClock = icon(CalendarClockIcon);
 export const CalendarDays = icon(CalendarDaysIcon);
 export const Check = icon(CheckIcon);

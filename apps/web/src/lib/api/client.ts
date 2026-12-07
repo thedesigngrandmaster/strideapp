@@ -2,11 +2,16 @@ import type {
   AskRequest,
   AskResponse,
   CloudSnapshotMeta,
+  OrchestrationJob,
+  OrchestrationSyncEvent,
+  OrchestrationWorkflow,
   Quiz,
   QuizGenerationRequest,
   QuizQuestion,
   ServerConfig,
   ServerStatus,
+  YouTubeSearchRequest,
+  YouTubeSearchResponse,
 } from "@/lib/types";
 import type { DriveFile } from "@/lib/drive/google-drive";
 
@@ -249,6 +254,63 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }, 60_000);
+  },
+
+  async youtubeSearch(
+    base: string | undefined,
+    payload: YouTubeSearchRequest,
+  ): Promise<YouTubeSearchResponse> {
+    const params = new URLSearchParams({ q: payload.query });
+    if (payload.courseCode) params.set("course", payload.courseCode);
+    if (payload.limit) params.set("limit", String(payload.limit));
+    return request(apiBase(base), `/v1/youtube/search?${params.toString()}`, {
+      method: "GET",
+    }, 30_000);
+  },
+
+  triggerOrchestration(
+    base: string | undefined,
+    payload: {
+      workflow: OrchestrationWorkflow;
+      event?: string;
+      payload?: Record<string, unknown>;
+    },
+  ): Promise<{ ok: boolean; job: OrchestrationJob; workflow: string }> {
+    return request(apiBase(base), "/v1/orchestration/trigger", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }, 30_000);
+  },
+
+  orchestrationJobs(
+    base: string | undefined,
+    limit = 25,
+  ): Promise<{ jobs: OrchestrationJob[] }> {
+    return request(apiBase(base), `/v1/orchestration/jobs?limit=${limit}`, {
+      method: "GET",
+    }, 20_000);
+  },
+
+  pullSyncEvents(
+    base: string | undefined,
+    since?: string,
+    limit = 50,
+  ): Promise<{ serverTime: string; events: OrchestrationSyncEvent[] }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (since) params.set("since", since);
+    return request(apiBase(base), `/v1/sync/pull?${params.toString()}`, {
+      method: "GET",
+    }, 20_000);
+  },
+
+  acknowledgeSyncEvents(
+    base: string | undefined,
+    ids: string[],
+  ): Promise<{ ok: boolean; acknowledged: number }> {
+    return request(apiBase(base), "/v1/sync/ack", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }, 20_000);
   },
 
   async syncDrive(

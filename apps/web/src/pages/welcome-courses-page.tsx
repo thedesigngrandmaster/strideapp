@@ -16,15 +16,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { META_COURSES_PROMPTED } from "@/lib/constants";
 import { setMeta, updateProfile } from "@/lib/db/repositories";
+import { COURSE_TYPES, blankCourse, normalizeCourses } from "@/lib/courses";
 import { useAuth } from "@/lib/hooks/use-auth";
-import type { Course } from "@/lib/types";
-import { uid } from "@/lib/utils";
+import type { Course, CourseType } from "@/lib/types";
 
 const MAX_COURSES = 8;
-
-function blankCourse(): Course {
-  return { id: uid("course"), code: "", title: "" };
-}
 
 export default function WelcomeCoursesPage() {
   const router = useRouter();
@@ -37,7 +33,7 @@ export default function WelcomeCoursesPage() {
   useEffect(() => {
     if (!auth.profile || hydrated.current) return;
     hydrated.current = true;
-    const existing = auth.profile.courses ?? [];
+    const existing = normalizeCourses(auth.profile.courses);
     setRows(existing.length > 0 ? existing : [blankCourse()]);
   }, [auth.profile]);
 
@@ -50,7 +46,7 @@ export default function WelcomeCoursesPage() {
     }
   }, [auth.loading, auth.profile?.onboarded, auth.signedIn, router]);
 
-  const update = (id: string, key: "code" | "title", value: string) => {
+  const update = <K extends keyof Course>(id: string, key: K, value: Course[K]) => {
     setRows((current) =>
       current.map((row) => (row.id === id ? { ...row, [key]: value } : row)),
     );
@@ -149,6 +145,28 @@ export default function WelcomeCoursesPage() {
                 placeholder="Course title, e.g. Data Structures"
                 aria-label={`Course ${index + 1} title`}
                 maxLength={80}
+              />
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <select
+                value={row.type}
+                onChange={(event) => update(row.id, "type", event.target.value as CourseType)}
+                className="flex h-10 w-full rounded-xl border border-input bg-card px-3 text-[12px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={`Course ${index + 1} type`}
+              >
+                {COURSE_TYPES.map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+              <Input
+                type="number"
+                min={1}
+                max={12}
+                value={row.units}
+                onChange={(event) => update(row.id, "units", Math.max(1, Math.min(12, Number(event.target.value) || 1)))}
+                placeholder="Credit units"
+                aria-label={`Course ${index + 1} units`}
+                className="h-10 rounded-xl text-[12px]"
               />
             </div>
           </div>

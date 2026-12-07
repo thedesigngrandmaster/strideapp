@@ -78,20 +78,31 @@ function topicFor(chunks: Chunk[], documents: StudyDocument[]): string | undefin
   return document?.name.replace(/\.[a-z0-9]+$/i, "");
 }
 
+export interface AnswerScope {
+  documentIds?: Set<string>;
+  scopeLabel?: string;
+  requestType?: "explain" | "summary";
+}
+
 function extractiveAnswer(
   question: string,
   chunks: Chunk[],
   documents: StudyDocument[],
+  scope: AnswerScope = {},
 ): StudyAnswer {
-  const ranked = scoreChunks(question, chunks);
+  const scopedChunks = scope.documentIds
+    ? chunks.filter((chunk) => scope.documentIds?.has(chunk.documentId))
+    : chunks;
+  const ranked = scoreChunks(question, scopedChunks);
   const top = ranked.filter((item) => item.score >= 2.2).slice(0, 3);
 
   if (top.length === 0) {
     return {
       id: uid("ans"),
       question,
-      answer:
-        "I couldn't find a passage in your library that answers that yet. Try using a term from your notes, or add the relevant document first. I won't answer from outside your sources.",
+      answer: scope.documentIds && scope.documentIds.size === 0
+        ? "I couldn't find any indexed material for that scope yet. Add the course's PDFs, slides, or notes first. I won't answer from outside your sources."
+        : `I couldn't find a passage in ${scope.scopeLabel ? `the ${scope.scopeLabel} material` : "your library"} that answers that yet. Try using a term from your notes, or add the relevant document first. I won't answer from outside your sources.`,
       citations: [],
       createdAt: isoNow(),
       pinned: false,
@@ -119,9 +130,11 @@ function extractiveAnswer(
     top[0].score >= 5 && coverage >= 2 ? "high" : top[0].score >= 3.4 ? "medium" : "low";
 
   const intro =
-    confidence === "low"
-      ? "This is the closest passage I found — it may only partially answer the question. Here is what your notes say:"
-      : "Here is what your library says:";
+    scope.requestType === "summary"
+      ? "Here is a grounded summary from the strongest passages in your material:"
+      : confidence === "low"
+        ? "This is the closest passage I found — it may only partially answer the question. Here is what your notes say:"
+        : "Here is what your library says:";
 
   return {
     id: uid("ans"),
@@ -142,6 +155,40 @@ export function answerFromLibrary(
   question: string,
   chunks: Chunk[],
   documents: StudyDocument[],
+  scope: AnswerScope = {},
 ): StudyAnswer {
-  return extractiveAnswer(question, chunks, documents);
+  return extractiveAnswer(question, chunks, documents, scope);
+}
+
+export function groundedFlashcards(
+  question: string,
+  chunks: Chunk[],
+  documents: StudyDocument[],
+  limit = 8,
+): import("@/lib/types").Flashcard[] {
+  const ranked = scoreChunks(question, chunks).slice(0, Math.max(limit, 4));
+  const cards: import("@/lib/types").Flashcard[] = [];
+  for (const item of ranked) {
+    const document = documentForChunk(item.chunk, documents);
+    if (!document) continue;
+    const best = bestSentences(item.chunk, question, 2).join(" ");
+    if (!best) continue;
+    cards.push({
+      id: uid("card"),
+      front: item.chunk.heading && item.chunk.heading.length > 4
+        ? `Explain: ${item.chunk.heading.replace(/[.?!]+$/, "")}`
+        : `What does ${document.name} say about this?`,
+      back: best.slice(0, 620),
+      citation: {
+        chunkId: item.chunk.id,
+        documentId: document.id,
+        documentName: document.name,
+        page: item.chunk.page,
+        heading: item.chunk.heading,
+        snippet: best.slice(0, 260),
+      },
+    });
+    if (cards.length >= limit) break;
+  }
+  return cards;
 }

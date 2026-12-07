@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,32 @@ type SnapshotMeta struct {
 	Exists    bool   `json:"exists"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	Bytes     int64  `json:"bytes"`
+}
+
+type OrchestrationJob struct {
+	ID        string          `json:"id"`
+	Workflow  string          `json:"workflow"`
+	Event     string          `json:"event"`
+	Status    string          `json:"status"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     string          `json:"error,omitempty"`
+	CreatedAt string          `json:"createdAt"`
+	UpdatedAt string          `json:"updatedAt"`
+}
+
+type SyncEvent struct {
+	ID        string          `json:"id"`
+	Type      string          `json:"type"`
+	Payload   json.RawMessage `json:"payload"`
+	Source    string          `json:"source"`
+	CreatedAt string          `json:"createdAt"`
+}
+
+type UserSnapshot struct {
+	User      User
+	Payload   []byte
+	UpdatedAt string
 }
 
 type Store struct {
@@ -129,6 +156,37 @@ func (s *Store) migrate(ctx context.Context) error {
 			updated_at TEXT NOT NULL,
 			bytes INTEGER NOT NULL,
 			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+		)`,
+		`CREATE TABLE IF NOT EXISTS orchestration_jobs (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			workflow TEXT NOT NULL,
+			event TEXT NOT NULL,
+			status TEXT NOT NULL,
+			payload TEXT NOT NULL DEFAULT '{}',
+			result TEXT NOT NULL DEFAULT '{}',
+			error TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_orchestration_jobs_user ON orchestration_jobs(user_id, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_orchestration_jobs_status ON orchestration_jobs(status)`,
+		`CREATE TABLE IF NOT EXISTS sync_events (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			type TEXT NOT NULL,
+			payload TEXT NOT NULL DEFAULT '{}',
+			source TEXT NOT NULL DEFAULT 'n8n',
+			created_at TEXT NOT NULL,
+			delivered_at TEXT NOT NULL DEFAULT '',
+			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_sync_events_user ON sync_events(user_id, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_sync_events_pending ON sync_events(user_id, delivered_at)`,
+		`CREATE TABLE IF NOT EXISTS callback_receipts (
+			key TEXT PRIMARY KEY,
+			created_at TEXT NOT NULL
 		)`,
 	}
 	for _, statement := range statements {
@@ -450,6 +508,282 @@ func (s *Store) GetSnapshotMeta(ctx context.Context, userID string) (SnapshotMet
 		return SnapshotMeta{}, err
 	}
 	return SnapshotMeta{Exists: true, UpdatedAt: updatedAt, Bytes: bytesCount}, nil
+}
+
+func (s *Store) CreateOrchestrationJob(ctx context.Context, userID, workflow, event string, payload []byte) (OrchestrationJob, error) {
+	id, err := randomToken(12)
+	if err != nil {
+		return OrchestrationJob{}, err
+	}
+	if len(payload) == 0 || !json.Valid(payload) {
+		payload = []byte(`{}`)
+	}
+	now := s.clock().UTC().Format(time.RFC3339)
+	job := OrchestrationJob{
+		ID:        "job_" + id,
+		Workflow:  workflow,
+		Event:     event,
+		Status:    "queued",
+		Payload:   json.RawMessage(payload),
+		Result:    json.RawMessage(`{}`),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO orchestration_jobs (id, user_id, workflow, event, status, payload, result, error, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, 'queued', ?, '{}', '', ?, ?)`,
+		job.ID, userID, workflow, event, string(payload), now, now,
+	)
+	if err != nil {
+		return OrchestrationJob{}, err
+	}
+	return job, nil
+}
+
+func (s *Store) UpdateOrchestrationJob(ctx context.Context, userID, jobID, status string, result []byte, jobErr string) (OrchestrationJob, error) {
+	if len(result) == 0 || !json.Valid(result) {
+		result = []byte(`{}`)
+	}
+	if status == "" {
+		status = "completed"
+	}
+	now := s.clock().UTC().Format(time.RFC3339)
+	row := s.db.QueryRowContext(ctx,
+		`UPDATE orchestration_jobs
+		 SET status = ?, result = ?, error = ?, updated_at = ?
+		 WHERE id = ? AND user_id = ?
+		 RETURNING id, workflow, event, status, payload, result, error, created_at, updated_at`,
+		status, string(result), jobErr, now, jobID, userID,
+	)
+	return scanOrchestrationJob(row)
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanOrchestrationJob(row rowScanner) (OrchestrationJob, error) {
+	var job OrchestrationJob
+	var payload, result []byte
+	err := row.Scan(&job.ID, &job.Workflow, &job.Event, &job.Status, &payload, &result, &job.Error, &job.CreatedAt, &job.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OrchestrationJob{}, ErrNotFound
+	}
+	if err != nil {
+		return OrchestrationJob{}, err
+	}
+	job.Payload = json.RawMessage(emptyJSONObject(payload))
+	job.Result = json.RawMessage(emptyJSONObject(result))
+	return job, nil
+}
+
+func (s *Store) GetOrchestrationJob(ctx context.Context, userID, jobID string) (OrchestrationJob, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, workflow, event, status, payload, result, error, created_at, updated_at
+		 FROM orchestration_jobs WHERE id = ? AND user_id = ?`,
+		jobID, userID,
+	)
+	return scanOrchestrationJob(row)
+}
+
+func (s *Store) GetOrchestrationJobByID(ctx context.Context, jobID string) (OrchestrationJob, string, error) {
+	var userID string
+	var job OrchestrationJob
+	var payload, result []byte
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, workflow, event, status, payload, result, error, created_at, updated_at, user_id
+		 FROM orchestration_jobs WHERE id = ?`,
+		jobID,
+	).Scan(&job.ID, &job.Workflow, &job.Event, &job.Status, &payload, &result, &job.Error, &job.CreatedAt, &job.UpdatedAt, &userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OrchestrationJob{}, "", ErrNotFound
+	}
+	if err != nil {
+		return OrchestrationJob{}, "", err
+	}
+	job.Payload = json.RawMessage(emptyJSONObject(payload))
+	job.Result = json.RawMessage(emptyJSONObject(result))
+	return job, userID, nil
+}
+
+func (s *Store) ListOrchestrationJobs(ctx context.Context, userID string, limit int) ([]OrchestrationJob, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 25
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, workflow, event, status, payload, result, error, created_at, updated_at
+		 FROM orchestration_jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`,
+		userID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	jobs := make([]OrchestrationJob, 0)
+	for rows.Next() {
+		job, err := scanOrchestrationJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, job)
+	}
+	return jobs, rows.Err()
+}
+
+func (s *Store) AppendSyncEvent(ctx context.Context, userID, eventType string, payload []byte, source string) (SyncEvent, error) {
+	id, err := randomToken(12)
+	if err != nil {
+		return SyncEvent{}, err
+	}
+	if strings.TrimSpace(eventType) == "" {
+		eventType = "orchestration.callback"
+	}
+	if strings.TrimSpace(source) == "" {
+		source = "n8n"
+	}
+	if len(payload) == 0 || !json.Valid(payload) {
+		payload = []byte(`{}`)
+	}
+	event := SyncEvent{
+		ID:        "evt_" + id,
+		Type:      eventType,
+		Payload:   json.RawMessage(payload),
+		Source:    source,
+		CreatedAt: s.clock().UTC().Format(time.RFC3339),
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO sync_events (id, user_id, type, payload, source, created_at, delivered_at)
+		 VALUES (?, ?, ?, ?, ?, ?, '')`,
+		event.ID, userID, event.Type, string(payload), event.Source, event.CreatedAt,
+	)
+	if err != nil {
+		return SyncEvent{}, err
+	}
+	return event, nil
+}
+
+func (s *Store) PullSyncEvents(ctx context.Context, userID, since string, limit int) ([]SyncEvent, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query := `SELECT id, type, payload, source, created_at
+		FROM sync_events
+		WHERE user_id = ? AND delivered_at = ''`
+	args := []any{userID}
+	if since != "" {
+		query += ` AND created_at > ?`
+		args = append(args, since)
+	}
+	query += ` ORDER BY created_at ASC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := make([]SyncEvent, 0)
+	for rows.Next() {
+		var event SyncEvent
+		var payload []byte
+		if err := rows.Scan(&event.ID, &event.Type, &payload, &event.Source, &event.CreatedAt); err != nil {
+			return nil, err
+		}
+		event.Payload = json.RawMessage(emptyJSONObject(payload))
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func (s *Store) AcknowledgeSyncEvents(ctx context.Context, userID string, ids []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	if len(ids) > 200 {
+		ids = ids[:200]
+	}
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, 0, len(ids)+2)
+	args = append(args, s.clock().UTC().Format(time.RFC3339), userID)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE sync_events SET delivered_at = ? WHERE user_id = ? AND id IN (`+placeholders+`)`,
+		args...,
+	)
+	if err != nil {
+		return 0, err
+	}
+	affected, _ := result.RowsAffected()
+	return int(affected), nil
+}
+
+// ClaimCallbackReceipt makes callback handling idempotent. A repeated n8n
+// retry with the same event key returns the previous success instead of
+// appending duplicate notifications or adaptive updates.
+func (s *Store) ClaimCallbackReceipt(ctx context.Context, key string) (bool, error) {
+	if strings.TrimSpace(key) == "" {
+		return true, nil
+	}
+	result, err := s.db.ExecContext(ctx,
+		`INSERT INTO callback_receipts (key, created_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`,
+		key, s.clock().UTC().Format(time.RFC3339),
+	)
+	if err != nil {
+		return false, err
+	}
+	affected, _ := result.RowsAffected()
+	return affected > 0, nil
+}
+
+func (s *Store) ReleaseCallbackReceipt(ctx context.Context, key string) {
+	if strings.TrimSpace(key) == "" {
+		return
+	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM callback_receipts WHERE key = ?`, key)
+}
+
+func (s *Store) ListUserSnapshots(ctx context.Context) ([]UserSnapshot, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT u.id, u.email, u.name, u.created_at, u.password_hash <> '', s.payload, s.updated_at
+		 FROM users u JOIN study_snapshots s ON s.user_id = u.id
+		 ORDER BY s.updated_at DESC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	snapshots := make([]UserSnapshot, 0)
+	for rows.Next() {
+		var snapshot UserSnapshot
+		var compressed []byte
+		if err := rows.Scan(
+			&snapshot.User.ID,
+			&snapshot.User.Email,
+			&snapshot.User.Name,
+			&snapshot.User.CreatedAt,
+			&snapshot.User.HasPassword,
+			&compressed,
+			&snapshot.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		payload, err := gunzipBytes(compressed)
+		if err != nil {
+			continue
+		}
+		snapshot.Payload = payload
+		snapshots = append(snapshots, snapshot)
+	}
+	return snapshots, rows.Err()
+}
+
+func emptyJSONObject(payload []byte) []byte {
+	if len(payload) == 0 || !json.Valid(payload) {
+		return []byte(`{}`)
+	}
+	return payload
 }
 
 func gzipBytes(payload []byte) ([]byte, error) {

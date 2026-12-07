@@ -38,6 +38,7 @@ import {
   WifiOff,
 } from "@/components/icons";
 import { PageHeader } from "@/components/common/page-header";
+import { CourseManager } from "@/components/courses/course-manager";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -970,44 +971,7 @@ export function SettingsClient() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-[19px]">
-                <BookOpen className="size-4 text-primary" />
-                Courses
-              </CardTitle>
-              <p className="text-[12px] text-muted-foreground">
-                The courses you are offering, or want help with.
-              </p>
-            </CardHeader>
-            <CardContent>
-              {profile.courses && profile.courses.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {profile.courses.map((course) => (
-                    <span
-                      key={course.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/35 px-3 py-1.5 text-[11.5px]"
-                    >
-                      {course.code && <span className="font-medium text-primary">{course.code}</span>}
-                      {course.code && course.title && <span className="text-border">/</span>}
-                      {course.title && <span className="text-muted-foreground">{course.title}</span>}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="rounded-2xl bg-muted/40 p-3.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                  No courses added yet. Add a course code and title so StrideApp can frame your study
-                  context.
-                </p>
-              )}
-              <Button asChild variant="outline" size="sm">
-<Link href="/welcome/courses/" className="mt-3 inline-block">
-                  <BookOpen className="size-3.5" />
-                  {profile.courses && profile.courses.length > 0 ? "Edit courses" : "Add courses"}
-                </Link>
-</Button>
-            </CardContent>
-          </Card>
+          <CourseManager />
 
           <Card>
             <CardHeader className="pb-3">

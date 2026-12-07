@@ -1,6 +1,8 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
+import { normalizeCourses } from "@/lib/courses";
 import { db } from "@/lib/db/database";
+import { todayKey } from "@/lib/date";
 
 export function useDashboardData() {
   return useLiveQuery(async () => {
@@ -15,7 +17,54 @@ export function useDashboardData() {
         db.xpEvents.toArray(),
         db.outbox.count(),
       ]);
-    return { profile, documents, answers, path, topics, attempts, xpEvents, outbox };
+    return {
+      profile: profile ? { ...profile, courses: normalizeCourses(profile.courses) } : profile,
+      documents,
+      answers,
+      path,
+      topics,
+      attempts,
+      xpEvents,
+      outbox,
+    };
+  }, []);
+}
+
+export function useTimetableData() {
+  return useLiveQuery(async () => {
+    const [profile, courses, slots, plan, sessions, attachments] = await Promise.all([
+      db.profile.get("me"),
+      db.profile.get("me").then((row) => normalizeCourses(row?.courses)),
+      db.timetableSlots.toArray(),
+      db.timetablePlans.get("active"),
+      db.readingSessions.where("date").equals(todayKey()).toArray(),
+      db.sessionAttachments.toArray(),
+    ]);
+    return {
+      profile: profile ? { ...profile, courses: normalizeCourses(profile.courses) } : profile,
+      courses,
+      slots: slots.sort((a, b) => a.day - b.day || a.startMinute - b.startMinute),
+      plan,
+      sessions,
+      attachments,
+    };
+  }, []);
+}
+
+export function useAgentData() {
+  return useLiveQuery(async () => {
+    const [profile, documents, chunks, courses] = await Promise.all([
+      db.profile.get("me"),
+      db.documents.toArray(),
+      db.chunks.toArray(),
+      db.profile.get("me").then((row) => normalizeCourses(row?.courses)),
+    ]);
+    return {
+      profile: profile ? { ...profile, courses: normalizeCourses(profile.courses) } : profile,
+      documents,
+      chunks,
+      courses,
+    };
   }, []);
 }
 
@@ -81,12 +130,22 @@ export function useQuizSession(quizId?: string) {
 
 export function useAnswerList() {
   return useLiveQuery(async () => {
-    const [answers, documents, chunks, profile] = await Promise.all([
+    const [answers, documents, chunks, profile, sessions, attachments] = await Promise.all([
       db.answers.orderBy("createdAt").reverse().toArray(),
       db.documents.toArray(),
       db.chunks.toArray(),
       db.profile.get("me"),
+      db.readingSessions.where("date").equals(todayKey()).toArray(),
+      db.sessionAttachments.toArray(),
     ]);
-    return { answers, documents, chunks, profile };
+    return {
+      answers,
+      documents,
+      chunks,
+      profile: profile ? { ...profile, courses: normalizeCourses(profile.courses) } : profile,
+      courses: normalizeCourses(profile?.courses),
+      sessions: sessions.filter((session) => session.status === "active"),
+      sessionAttachments: attachments,
+    };
   }, []);
 }
