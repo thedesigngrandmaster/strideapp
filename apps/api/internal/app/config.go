@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"log/slog"
 	"net/http"
 	"os"
@@ -43,6 +44,7 @@ type Config struct {
 }
 
 func LoadConfig() Config {
+	loadDotEnv()
 	cookieSameSite := http.SameSiteLaxMode
 	switch strings.ToLower(getenv("COOKIE_SAME_SITE", "lax")) {
 	case "none":
@@ -167,4 +169,53 @@ func dedupe(values []string) []string {
 		result = append(result, value)
 	}
 	return result
+}
+
+// loadDotEnv makes `go run ./cmd/stride-api` work from apps/api without a
+// wrapper script. Existing environment variables always win, so production
+// secrets injected by the host are never overwritten by a local .env file.
+func loadDotEnv() {
+	for _, path := range []string{".env", filepath.Join("apps", "api", ".env")} {
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			_ = loadDotEnvFile(path)
+			return
+		}
+	}
+}
+
+func loadDotEnvFile(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key == "" {
+			continue
+		}
+		if len(value) >= 2 {
+			if (value[0] == '"' && value[len(value)-1] == '"') ||
+				(value[0] == '\'' && value[len(value)-1] == '\'') {
+				value = value[1 : len(value)-1]
+			}
+		}
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		_ = os.Setenv(key, value)
+	}
+	return scanner.Err()
 }

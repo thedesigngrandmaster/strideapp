@@ -7,6 +7,10 @@ written for the current codebase:
 - `apps/api/.env` — Go API secrets and OAuth credentials.
 - `.env.n8n` — n8n, Docker, and optional AI/OCR/email credentials (copy from `.env.n8n.example`).
 
+The Go API loads `apps/api/.env` automatically when started with `go run ./cmd/stride-api`.
+Exported environment variables take precedence, so a local file never overwrites production
+secrets injected by the host.
+
 The local-first app does **not** need any key to read uploads, index text, answer from IndexedDB,
 run quizzes, or show the timetable. Keys unlock cloud accounts, Drive, n8n automation, and optional
 external quality upgrades.

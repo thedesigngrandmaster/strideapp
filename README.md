@@ -63,6 +63,9 @@ go mod tidy
 go run ./cmd/stride-api
 ```
 
+The API loads `apps/api/.env` automatically. Exported environment variables take precedence over
+the file, so production values are never overwritten by a local `.env`.
+
 Health check: `GET http://localhost:8080/healthz`.
 
 With `DEV_AUTH=true` you can create a local dev session without Google:
