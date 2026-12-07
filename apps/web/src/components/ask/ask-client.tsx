@@ -12,6 +12,7 @@ import {
   Check,
   FileText,
   Library,
+  LinkIcon,
   Loader2,
   Pencil,
   Play,
@@ -19,6 +20,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Upload,
   WifiOff,
   X,
   Youtube,
@@ -26,6 +28,7 @@ import {
 import { CitationChip } from "@/components/ask/citation-chip";
 import { ConceptMap } from "@/components/ask/concept-map";
 import { SketchpadDialog } from "@/components/ask/sketchpad-dialog";
+import { AddSourceDialog, type SourceMode } from "@/components/library/add-source-dialog";
 import { MathText } from "@/components/common/math-text";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +48,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { createStudyAgent } from "@/lib/agent";
 import { api } from "@/lib/api/client";
 import { parseCourseMention } from "@/lib/courses";
-import { awardQuestionXp, saveAnswer } from "@/lib/db/repositories";
+import { db } from "@/lib/db/database";
+import { assignDocumentsToCourse, awardQuestionXp, saveAnswer } from "@/lib/db/repositories";
 import { relativeTime } from "@/lib/date";
 import { useAnswerList } from "@/lib/hooks/use-data";
 import { useOnline } from "@/lib/hooks/use-online";
@@ -59,6 +63,7 @@ import type {
   Flashcard,
   RequestType,
   StudyAnswer,
+  StudyDocument,
   VideoRecommendation,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -93,6 +98,10 @@ export function AskClient() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
   const [focusedCourseId, setFocusedCourseId] = useState<string | null>(null);
+  const [materialsCourseId, setMaterialsCourseId] = useState("");
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sourceMode, setSourceMode] = useState<SourceMode>("link");
+  const [documentsOpen, setDocumentsOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -126,6 +135,20 @@ export function AskClient() {
     [data?.chunks, readyDocuments],
   );
 
+  const courses = data?.courses ?? [];
+  const mentioned = parseCourseMention(question, courses);
+  const focusedCourse =
+    courses.find((course) => course.id === focusedCourseId) ?? mentioned.course;
+
+  useEffect(() => {
+    setMaterialsCourseId((current) => {
+      if (courses.length === 0) return "";
+      if (focusedCourse?.id) return focusedCourse.id;
+      if (current && courses.some((course) => course.id === current)) return current;
+      return courses[0]?.id ?? "";
+    });
+  }, [courses, focusedCourse?.id]);
+
   if (!data) {
     return (
       <div className="space-y-4">
@@ -138,15 +161,31 @@ export function AskClient() {
     );
   }
 
-  const { answers, documents, chunks, profile, courses, sessions } = data;
+  const { answers, documents, chunks, profile, sessions } = data;
   const chronological = [...answers].reverse();
-  const mentioned = parseCourseMention(question, courses);
-  const focusedCourse =
-    courses.find((course) => course.id === focusedCourseId) ??
-    mentioned.course;
   const activeSession = sessions.find(
     (session) => !focusedCourse || session.courseId === focusedCourse.id,
   );
+  const materialsCourse =
+    courses.find((course) => course.id === materialsCourseId) ??
+    focusedCourse ??
+    courses[0];
+  const courseDocuments = materialsCourse
+    ? readyDocuments
+        .filter(
+          (document) =>
+            !document.temporary &&
+            (document.courseId === materialsCourse.id ||
+              materialsCourse.documentIds.includes(document.id)),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
+  const openSourceDialog = (mode: SourceMode) => {
+    if (!materialsCourse) return;
+    setSourceMode(mode);
+    setSourceOpen(true);
+  };
 
   const askQuestion = async (raw: string) => {
     const text = raw.trim();
@@ -621,6 +660,116 @@ export function AskClient() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[17px]">
+                <BookOpen className="size-4 text-primary" />
+                Course materials
+              </CardTitle>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                Add a public Drive link or file, or choose which documents belong to a course.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {courses.length === 0 ? (
+                <>
+                  <p className="rounded-2xl bg-muted/50 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                    Add a course first, then you can attach Drive links and files from here.
+                  </p>
+                  <Button asChild variant="outline" size="sm" className="w-full">
+                    <Link href="/settings/#courses">
+                      <BookOpen className="size-3.5" />
+                      Add a course
+                    </Link>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <label className="block">
+                    <span className="mb-1.5 block text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                      Course
+                    </span>
+                    <select
+                      value={materialsCourse?.id ?? ""}
+                      onChange={(event) => setMaterialsCourseId(event.target.value)}
+                      className="w-full rounded-xl border border-border bg-card px-3 py-2 text-[12px] text-foreground outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
+                    >
+                      {courses.map((course) => (
+                        <option key={course.id} value={course.id}>
+                          {course.code ? `${course.code} · ${course.title}` : course.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button size="sm" onClick={() => openSourceDialog("link")}>
+                      <LinkIcon className="size-3.5" />
+                      Drive link
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openSourceDialog("file")}
+                    >
+                      <Upload className="size-3.5" />
+                      Upload file
+                    </Button>
+                  </div>
+
+                  <div className="rounded-2xl bg-muted/50 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+                        {courseDocuments.length} document
+                        {courseDocuments.length === 1 ? "" : "s"}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setDocumentsOpen(true)}
+                        className="text-[10.5px] font-medium text-primary hover:underline"
+                      >
+                        Update documents
+                      </button>
+                    </div>
+                    {courseDocuments.length > 0 ? (
+                      <ul className="mt-2 space-y-1.5">
+                        {courseDocuments.slice(0, 4).map((document) => (
+                          <li
+                            key={document.id}
+                            className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground"
+                          >
+                            <FileText className="size-3 shrink-0" />
+                            <span className="truncate">{document.name}</span>
+                          </li>
+                        ))}
+                        {courseDocuments.length > 4 && (
+                          <li className="text-[10px] text-muted-foreground">
+                            +{courseDocuments.length - 4} more
+                          </li>
+                        )}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-[10.5px] leading-relaxed text-muted-foreground">
+                        No documents yet. Add a Drive link or upload a file to get started.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="text-muted-foreground">Indexed on this device</span>
+                    <Link
+                      href="/library/"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      Open library
+                      <ArrowRight className="size-3" />
+                    </Link>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-[17px]">
                 <Library className="size-4 text-primary" />
                 On-device index
               </CardTitle>
@@ -697,6 +846,21 @@ export function AskClient() {
         onOpenChange={setSketchOpen}
         onExport={readSketch}
         busy={ocrBusy}
+      />
+
+      <AddSourceDialog
+        open={sourceOpen}
+        onOpenChange={setSourceOpen}
+        initialMode={sourceMode}
+        courses={courses}
+        defaultCourseId={materialsCourse?.id}
+      />
+
+      <CourseDocumentsDialog
+        open={documentsOpen}
+        onOpenChange={setDocumentsOpen}
+        course={materialsCourse}
+        documents={documents}
       />
 
       <Dialog
@@ -812,6 +976,136 @@ export function AskClient() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function CourseDocumentsDialog({
+  open,
+  onOpenChange,
+  course,
+  documents,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  course?: Course;
+  documents: StudyDocument[];
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const ready = useMemo(
+    () =>
+      documents
+        .filter((document) => document.status === "ready" && !document.temporary)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [documents],
+  );
+
+  useEffect(() => {
+    if (!open || !course) return;
+    setSelected(
+      ready
+        .filter(
+          (document) =>
+            document.courseId === course.id || course.documentIds.includes(document.id),
+        )
+        .map((document) => document.id),
+    );
+  }, [open, course?.id, ready]);
+
+  if (!course) return null;
+  const label = course.code || course.title;
+
+  const toggle = (documentId: string) => {
+    setSelected((current) =>
+      current.includes(documentId)
+        ? current.filter((item) => item !== documentId)
+        : [...current, documentId],
+    );
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await assignDocumentsToCourse(course.id, selected);
+      const stale = ready.filter(
+        (document) => document.courseId === course.id && !selected.includes(document.id),
+      );
+      for (const document of stale) {
+        await db.documents.update(document.id, { courseId: undefined });
+      }
+      toast("Course documents updated", {
+        description:
+          selected.length === 0
+            ? `${label} has no linked documents.`
+            : `${selected.length} document${selected.length === 1 ? "" : "s"} linked to ${label}.`,
+      });
+      onOpenChange(false);
+    } catch (error) {
+      toast("Could not update course documents", {
+        description: error instanceof Error ? error.message : "Try again.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Update course documents</DialogTitle>
+          <DialogDescription>
+            Choose the indexed documents that belong to {label}. This changes the course
+            only; files stay in your library.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="max-h-[50vh] space-y-1.5 overflow-y-auto rounded-2xl border border-border p-2">
+          {ready.length === 0 ? (
+            <p className="p-3 text-[11.5px] leading-relaxed text-muted-foreground">
+              No ready documents yet. Add a Drive link or upload a file first.
+            </p>
+          ) : (
+            ready.map((document) => (
+              <label
+                key={document.id}
+                className="flex cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 text-[11.5px] transition-colors hover:bg-muted/50"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(document.id)}
+                  onChange={() => toggle(document.id)}
+                  className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
+                />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-foreground">
+                    {document.name}
+                  </span>
+                  <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                    {document.pageCount} page{document.pageCount === 1 ? "" : "s"}
+                    {document.courseId && document.courseId !== course.id
+                      ? " · another course"
+                      : ""}
+                  </span>
+                </span>
+              </label>
+            ))
+          )}
+        </div>
+
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={saving}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button onClick={() => void save()} disabled={saving || ready.length === 0}>
+            {saving ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
+            {saving ? "Saving…" : "Save documents"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -564,6 +564,8 @@ export default function LandingPage() {
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12px] text-muted-foreground">
             <Link href="/today/" className="hover:text-foreground">Open app</Link>
             <Link href="/download/" prefetch className="hover:text-foreground">Download</Link>
+            <Link href="/privacy/" className="hover:text-foreground">Privacy</Link>
+            <Link href="/terms/" className="hover:text-foreground">Terms</Link>
             <Link href="/settings/" className="hover:text-foreground">Settings</Link>
             <a href={GITHUB_URL} className="inline-flex items-center gap-1.5 hover:text-foreground">
               <Github className="size-3.5" />

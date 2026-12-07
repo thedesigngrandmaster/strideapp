@@ -28,10 +28,13 @@ export interface Course {
   updatedAt: string;
 }
 
+export type ThemePreference = "off-white" | "soft-dark";
+
 export interface Profile {
   id: "me";
   name: string;
   email: string;
+  /** Compressed data URL or image URL. Empty/missing shows the default grey owl. */
   avatarUrl?: string;
   university: string;
   level?: string;
@@ -60,7 +63,7 @@ export interface Profile {
   driveFolderId?: string;
   aiMode: "local" | "server";
   storagePersisted: boolean;
-  theme: "light";
+  theme: ThemePreference;
 }
 
 export interface StudyDocument {

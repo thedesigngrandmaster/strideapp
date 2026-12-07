@@ -47,6 +47,19 @@
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
     <title>StrideApp — Source-grounded study companion</title>
+    <script>
+      (() => {
+        try {
+          const theme = localStorage.getItem("stride-theme");
+          if (theme === "soft-dark") {
+            document.documentElement.dataset.theme = "soft-dark";
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch {
+          // The app can still choose a theme after React loads.
+        }
+      })();
+    </script>
   </head>
   <body class="font-sans">
     <div id="root"></div>

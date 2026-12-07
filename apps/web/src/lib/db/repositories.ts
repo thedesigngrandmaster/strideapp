@@ -783,7 +783,7 @@ export function defaultProfile(partial: Partial<Profile> = {}): Profile {
     backendUrl: "",
     aiMode: "local",
     storagePersisted: false,
-    theme: "light",
+    theme: "off-white",
     ...partial,
   };
 }

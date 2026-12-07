@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import { cn, initials } from "@/lib/utils";
+
+export const DEFAULT_AVATAR_URL = "/icons/avatar-owl.svg";
 
 interface AvatarProps {
   name: string;
@@ -7,6 +10,14 @@ interface AvatarProps {
 }
 
 export function Avatar({ name, src, className }: AvatarProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const candidate = src || DEFAULT_AVATAR_URL;
+  const showImage = failedSrc !== candidate;
+
+  useEffect(() => {
+    setFailedSrc(null);
+  }, [src]);
+
   return (
     <span
       className={cn(
@@ -15,13 +26,14 @@ export function Avatar({ name, src, className }: AvatarProps) {
       )}
       aria-hidden="true"
     >
-      {src ? (
+      {showImage ? (
         <img
-          src={src}
+          src={candidate}
           alt=""
           loading="eager"
           decoding="async"
           fetchPriority="high"
+          onError={() => setFailedSrc(candidate)}
           className="size-full object-cover"
         />
       ) : (

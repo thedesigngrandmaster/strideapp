@@ -34,6 +34,20 @@ const ROUTES: Array<{ path: string } & RouteSeo> = [
       "StrideApp is offline. Open your saved library, quizzes, answers, and study progress without a connection.",
   },
   {
+    path: "/privacy",
+    label: "Privacy",
+    title: "Privacy policy — StrideApp",
+    description:
+      "How StrideApp handles your study data: local-first storage, optional cloud accounts, Google Drive access, OCR, AI, and n8n integrations.",
+  },
+  {
+    path: "/terms",
+    label: "Terms",
+    title: "Terms of use — StrideApp",
+    description:
+      "The ground rules for using StrideApp, including accounts, your content, acceptable use, AI limits, and availability.",
+  },
+  {
     path: "/login",
     label: "Sign in",
     title: "Sign in — StrideApp",

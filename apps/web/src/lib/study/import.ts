@@ -311,16 +311,22 @@ export async function importSessionAttachment(
   return { document, attachment };
 }
 
-export async function importLink(url: string): Promise<StudyDocument> {
+export async function importLink(
+  url: string,
+  options: ImportOptions = {},
+): Promise<StudyDocument> {
   const document = await createShell({
-    name: "Linked source",
+    name: options.name ?? "Linked source",
     mimeType: "",
     sizeBytes: 0,
     modifiedAt: isoNow(),
-    folder: "Linked sources",
+    folder: options.folder ?? "Linked sources",
     tags: ["Link"],
     sourceUrl: url.trim(),
-    sourceKind: "link",
+    sourceKind: options.sourceKind ?? "link",
+    courseId: options.courseId,
+    sessionId: options.sessionId,
+    temporary: options.temporary,
   });
 
   try {

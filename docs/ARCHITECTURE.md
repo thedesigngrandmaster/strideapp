@@ -25,6 +25,7 @@
 │ React 19 + Vite PWA (static dist)                                    │
 │                                                                      │
 │  Pages: Today / Ask / Library / Study / Quiz / Progress / Settings   │
+│         Public: Landing / Download / Terms / Privacy / Offline       │
 │      │                                                               │
 │      ├── Repository layer ──► IndexedDB (Dexie)  ← browser truth     │
 │      ├── Local retrieval ──► cached chunks ──► cited answers         │
@@ -164,6 +165,7 @@ apps/web/src/
 │   ├── auth pages, onboarding, welcome/courses
 │   ├── today-page.tsx, ask-page.tsx, library-page.tsx
 │   ├── study-page.tsx, quiz-page.tsx, progress-page.tsx
+│   ├── terms-page.tsx, privacy-page.tsx
 │   └── settings-page.tsx, offline-page.tsx, download-page.tsx
 ├── components/
 │   ├── ui/                 # shadcn-style primitives
@@ -172,6 +174,7 @@ apps/web/src/
 │   ├── timetable/          # weekly plan and reading blocks
 │   ├── gamification/       # streak, XP, daily ring
 │   ├── brand/              # owl LogoMark + wordmark
+│   ├── legal/              # terms/privacy page shell
 │   └── pwa/                # SW manager, offline banner, install
 ├── lib/
 │   ├── db/                 # Dexie schema, seed, repositories

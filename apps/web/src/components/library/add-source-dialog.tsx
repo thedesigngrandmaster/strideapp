@@ -27,7 +27,9 @@ import {
   isSupportedFile,
   supportedFileList,
 } from "@/lib/documents/extract";
+import { assignDocumentsToCourse, getCourse } from "@/lib/db/repositories";
 import { importFile, importLink } from "@/lib/study/import";
+import type { Course } from "@/lib/types";
 import { cn, formatBytes } from "@/lib/utils";
 
 export type SourceMode = "file" | "link";
@@ -36,14 +38,19 @@ export function AddSourceDialog({
   open,
   onOpenChange,
   initialMode = "file",
+  courses,
+  defaultCourseId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialMode?: SourceMode;
+  courses?: Course[];
+  defaultCourseId?: string;
 }) {
   const [mode, setMode] = useState<SourceMode>(initialMode);
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
+  const [courseId, setCourseId] = useState(defaultCourseId ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -54,10 +61,11 @@ export function AddSourceDialog({
     setMode(initialMode);
     setFile(null);
     setUrl("");
+    setCourseId(defaultCourseId ?? courses?.[0]?.id ?? "");
     setError(null);
     setBusy(false);
     setDragging(false);
-  }, [open, initialMode]);
+  }, [open, initialMode, defaultCourseId, courses]);
 
   const chooseFile = (next: File | null) => {
     if (!next) return;
@@ -94,10 +102,32 @@ export function AddSourceDialog({
 
     setBusy(true);
     try {
+      const selectedCourse = courses?.find((course) => course.id === courseId);
+      const options = {
+        courseId: selectedCourse?.id,
+        folder: selectedCourse
+          ? `${selectedCourse.code || selectedCourse.title} materials`
+          : undefined,
+      };
       const document =
-        mode === "file" && file ? await importFile(file) : await importLink(url);
+        mode === "file" && file
+          ? await importFile(file, options)
+          : await importLink(url, options);
+
+      if (selectedCourse) {
+        const current = await getCourse(selectedCourse.id);
+        if (current) {
+          await assignDocumentsToCourse(
+            current.id,
+            Array.from(new Set([...current.documentIds, document.id])),
+          );
+        }
+      }
+
       toast("Source indexed", {
-        description: `${document.name} is ready for grounded questions and practice.`,
+        description: selectedCourse
+          ? `${document.name} is ready in ${selectedCourse.code || selectedCourse.title}.`
+          : `${document.name} is ready for grounded questions and practice.`,
       });
       onOpenChange(false);
     } catch (importError) {
@@ -146,6 +176,26 @@ export function AddSourceDialog({
             Paste link
           </button>
         </div>
+
+        {courses && courses.length > 0 && (
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+              Add to course
+            </span>
+            <select
+              value={courseId}
+              onChange={(event) => setCourseId(event.target.value)}
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-[12px] text-foreground outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
+            >
+              <option value="">General library</option>
+              {courses.map((course) => (
+                <option key={course.id} value={course.id}>
+                  {course.code ? `${course.code} · ${course.title}` : course.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {mode === "file" ? (
           <div className="space-y-3">

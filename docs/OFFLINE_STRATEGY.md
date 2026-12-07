@@ -74,11 +74,11 @@ evict data under pressure — the UI says so and recommends installing the PWA.
 ## 2. Service worker
 
 `apps/web/public/sw.js` is intentionally dependency-free and versioned. The current cache is
-`stride-v5`; bump it whenever icons, routes, or shell assets change.
+`stride-v8`; bump it whenever icons, routes, or shell assets change.
 
 ### Precache (install)
 
-- `/`, `/download/`, `/login/`, `/signup/`, `/onboarding/`, `/welcome/courses/`
+- `/`, `/download/`, `/privacy/`, `/terms/`, `/login/`, `/signup/`, `/onboarding/`, `/welcome/courses/`
 - `/today/`, `/ask/`, `/library/`, `/study/`, `/quiz/`, `/progress/`, `/settings/`, `/offline/`
 - `/manifest.webmanifest` and the PWA icons, including the redesigned owl mark
 - Assets referenced by the cached HTML (`/assets/*`, `/icons/*`)

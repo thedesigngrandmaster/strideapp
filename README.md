@@ -104,6 +104,14 @@ session cookie first-party and simplifies deployment.
   an editable draft before they become a question or attachment.
 - **Drive without bulk downloads** — the Go worker streams each file to a temp file, extracts text,
   stores only chunks, and deletes the original. Google Docs are exported as text.
+- **Plain-language legal pages** — public `/terms` and `/privacy` pages cover accounts, content,
+  AI limits, Drive, local storage, cloud processing, and deletion choices.
+- **Move to another device** — sign in to the same Stride Cloud account, choose **Back up now** on
+  the first device, then **Restore on this device** on the second. This is a manual snapshot, not
+  live sync; local-only accounts remain tied to one browser.
+- **Reading comfort** — **Settings → Appearance** switches between the default off-white palette
+  and a soft charcoal “not-so-dark” mode. Both themes target WCAG AA contrast or better, and the
+  existing fonts and brand colors stay the same.
 
 ## Known MVP limits
 

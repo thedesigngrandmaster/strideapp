@@ -50,7 +50,7 @@ export function TopBar() {
               <span className="hidden sm:inline">Offline</span>
             </Badge>
           )}
-          <Link href="/progress/" prefetch aria-label="View streak">
+          <Link href="/progress/" prefetch>
             <Badge variant="honey" className="h-8 gap-1.5 px-3">
               <Flame className="size-3.5 text-[#b26a1b]" />
               {account ? `${account.streak}` : "—"}

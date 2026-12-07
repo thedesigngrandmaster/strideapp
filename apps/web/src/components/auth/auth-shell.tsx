@@ -91,6 +91,10 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             <p className="mt-3 text-center text-[10.5px] leading-relaxed text-muted-foreground">
               This is a local account stored in this browser. No server account is created.
             </p>
+            <div className="mt-2 flex justify-center gap-4 text-[10px] text-muted-foreground">
+              <Link href="/privacy/" className="hover:text-foreground">Privacy</Link>
+              <Link href="/terms/" className="hover:text-foreground">Terms</Link>
+            </div>
           </section>
         </main>
       </div>

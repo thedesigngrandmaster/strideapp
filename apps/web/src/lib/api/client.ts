@@ -146,6 +146,15 @@ export const api = {
     return request(apiBase(base), "/healthz", { method: "GET" }, 5_000);
   },
 
+  fetchLink(url: string, base?: string): Promise<Response> {
+    return rawRequest(
+      apiBase(base),
+      `/v1/links/fetch?url=${encodeURIComponent(url)}`,
+      { method: "GET", headers: { Accept: "*/*" } },
+      45_000,
+    );
+  },
+
   me(base?: string): Promise<ServerStatus> {
     return request(apiBase(base), "/v1/me", { method: "GET" }, 8_000);
   },

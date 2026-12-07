@@ -97,6 +97,41 @@
   --radius: 1.25rem;
 }
 
+/*
+ * Optional soft-dark palette. It keeps the same brand hues, but uses a warm
+ * charcoal instead of black and raises text contrast to WCAG AA or better.
+ * The default off-white palette above is unchanged.
+ */
+html[data-theme="soft-dark"] {
+  --background: #211d22;
+  --foreground: #f4efe8;
+  --card: #2a252b;
+  --card-foreground: #f4efe8;
+  --popover: #2a252b;
+  --popover-foreground: #f4efe8;
+  --primary: #d8c2dc;
+  --primary-foreground: #241c26;
+  --primary-soft: #3a303d;
+  --secondary: #373138;
+  --secondary-foreground: #f4efe8;
+  --muted: #332d34;
+  --muted-foreground: #c9c0cc;
+  --accent: #f2c14e;
+  --accent-foreground: #2a1f00;
+  --accent-soft: #45391c;
+  --coral: #f0a58e;
+  --coral-soft: #4a2e28;
+  --butter: #4a3d1f;
+  --lavender: #3d3554;
+  --success: #b9e0b2;
+  --success-soft: #2f3a2d;
+  --destructive: #f2a7b4;
+  --destructive-foreground: #241c26;
+  --border: #4a414b;
+  --input: #554b56;
+  --ring: #d8c2dc;
+}
+
 @layer base {
   * {
     border-color: var(--border);
@@ -104,7 +139,12 @@
 
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  [id] {
+    scroll-margin-top: 5.5rem;
   }
 
   body {
@@ -192,6 +232,39 @@
   .stagger > *:nth-child(4) { animation-delay: 120ms; }
   .stagger > *:nth-child(5) { animation-delay: 160ms; }
   .stagger > *:nth-child(6) { animation-delay: 200ms; }
+}
+
+html[data-theme="soft-dark"] .hero-glow {
+  background-image:
+    radial-gradient(58% 80% at 88% 8%, rgba(242, 193, 78, 0.16) 0%, rgba(242, 193, 78, 0) 60%),
+    radial-gradient(52% 70% at 8% 96%, rgba(216, 194, 220, 0.1) 0%, rgba(216, 194, 220, 0) 62%),
+    linear-gradient(180deg, #2a252b 0%, #211d22 100%);
+}
+
+/* Keep the existing warm accent inks legible when their tint backgrounds
+   switch to the soft-dark palette. Light mode is untouched. */
+html[data-theme="soft-dark"] [class*="text-[#6b5312]"] {
+  color: #f0d58a;
+}
+
+html[data-theme="soft-dark"] [class*="text-[#8a6a1f]"] {
+  color: #f0c766;
+}
+
+html[data-theme="soft-dark"] [class*="text-[#4a3f72]"] {
+  color: #d8cff5;
+}
+
+html[data-theme="soft-dark"] [class*="text-[#b26a1b]"] {
+  color: #f0b45e;
+}
+
+html[data-theme="soft-dark"] [class*="border-[#e8d9a8]"] {
+  border-color: #6b5a2a;
+}
+
+html[data-theme="soft-dark"] [class*="border-[#e8c9c1]"] {
+  border-color: #7a4a42;
 }
 
 @keyframes fade-up {

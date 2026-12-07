@@ -8,6 +8,8 @@ import { routeSeo } from "@/lib/seo";
 const LandingPage = lazy(() => import("@/pages/landing-page"));
 const DownloadPage = lazy(() => import("@/pages/download-page"));
 const OfflinePage = lazy(() => import("@/pages/offline-page"));
+const PrivacyPage = lazy(() => import("@/pages/privacy-page"));
+const TermsPage = lazy(() => import("@/pages/terms-page"));
 const LoginPage = lazy(() => import("@/pages/login-page"));
 const SignupPage = lazy(() => import("@/pages/signup-page"));
 const CloudAuthPage = lazy(() => import("@/pages/cloud-auth-page"));
@@ -62,6 +64,8 @@ export function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/download" element={<DownloadPage />} />
           <Route path="/offline" element={<OfflinePage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
 
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<LoginPage />} />

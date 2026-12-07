@@ -123,13 +123,37 @@ image/sketch or a text-based PDF.
 
 ## 8. Troubleshooting
 
+### “Access blocked: StrideApp has not completed the Google verification process”
+
+This means the OAuth consent screen is still in **Testing** mode and the Google account you used is
+not on the test-user list. It is not a Drive API or redirect-URI problem.
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and select the project that owns
+   the OAuth client ID used by StrideApp.
+2. Go to **APIs & Services → OAuth consent screen** (in newer consoles: **Google Auth Platform →
+   Audience**).
+3. Confirm the publishing status is **Testing**.
+4. Under **Test users**, click **Add users** and add the exact Google account you are signing in
+   with, for example `officialsammy61@gmail.com`. The project owner is not automatically a test user.
+5. Save, wait a minute, then retry the sign-in. If you have multiple Google accounts, use an
+   incognito window or sign out and choose the account you just added.
+
+External apps in Testing expire test-user authorizations after seven days when they request Drive
+scopes, so the user may need to reconnect weekly. For long-term use, publish the app and complete
+verification, or use an Internal app inside a Google Workspace organization.
+
+For public access, click **Publish app** to move the consent screen to **In production**. Because
+StrideApp requests `drive.readonly`, a restricted scope, Google may require verification and a
+security assessment before non-test users can use it. Until that is complete, keep the app in
+Testing and add each tester individually.
+
 | Symptom | Likely fix |
 | --- | --- |
 | `redirect_uri_mismatch` | The URI in Google Console must exactly match `GOOGLE_REDIRECT_URL`, including scheme, host, port, and path. |
 | `Google sign-in is not configured` | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is empty; restart the API. |
 | Cookie not set | Use `COOKIE_SECURE=false` on local HTTP, or HTTPS + `COOKIE_SECURE=true` in production. |
 | CORS error | Add the web origin to `ALLOWED_ORIGINS` and restart the API. |
-| `access_denied` | The signed-in Google account is not a test user, or the consent screen is not configured. |
+| `access_denied` / “app has not completed verification” | Add the signed-in Google account as a test user, or publish the app and complete verification. See the section above. |
 | Drive connected but no files | Check the folder ID/link, supported MIME types, and the API logs for ingest errors. |
 | Public link works, private folder does not | Private folders require OAuth. A link alone never grants access. |
 

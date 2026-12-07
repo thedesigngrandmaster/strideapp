@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ComponentType } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
+  AiChat02Icon,
   AppleIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
@@ -49,6 +50,7 @@ import {
   Mail01Icon,
   Menu01Icon,
   MonitorIcon,
+  Moon02Icon,
   PinIcon,
   PinOffIcon,
   PlayIcon,
@@ -66,6 +68,7 @@ import {
   SmartphoneIcon,
   SnowflakeIcon,
   SparklesIcon,
+  Sun02Icon,
   Target01Icon,
   TrashIcon,
   TrendingUpIcon,
@@ -95,6 +98,7 @@ export const Award = icon(Award01Icon);
 export const Bell = icon(BellIcon);
 export const BookOpen = icon(BookOpen01Icon);
 export const Camera = icon(CameraIcon);
+export const Chat = icon(AiChat02Icon);
 export const Eraser = icon(EraserIcon);
 export const Pencil = icon(PencilIcon);
 export const Video = icon(VideoIcon);
@@ -133,6 +137,7 @@ export const LogOut = icon(Logout01Icon);
 export const Mail = icon(Mail01Icon);
 export const Menu = icon(Menu01Icon);
 export const Monitor = icon(MonitorIcon);
+export const Moon = icon(Moon02Icon);
 export const Pin = icon(PinIcon);
 export const PinOff = icon(PinOffIcon);
 export const Play = icon(PlayIcon);
@@ -150,6 +155,7 @@ export const SkipForward = icon(SkipForwardIcon);
 export const Smartphone = icon(SmartphoneIcon);
 export const Snowflake = icon(SnowflakeIcon);
 export const Sparkles = icon(SparklesIcon);
+export const Sun = icon(Sun02Icon);
 export const Target = icon(Target01Icon);
 export const Trash2 = icon(TrashIcon);
 export const TrendingUp = icon(TrendingUpIcon);

@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /today/
+Disallow: /ask/
+Disallow: /library/
+Disallow: /study/
+Disallow: /quiz/
+Disallow: /progress/
+Disallow: /settings/

@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { api } from "@/lib/api/client";
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -432,6 +433,18 @@ async function fetchThroughProxy(url: string): Promise<FetchedSource> {
   return responseToSource(response, url);
 }
 
+async function fetchThroughApi(url: string): Promise<FetchedSource> {
+  try {
+    const response = await api.fetchLink(url);
+    return await responseToSource(response, url);
+  } catch (error) {
+    if (error instanceof ExtractError) throw error;
+    throw new ExtractError(
+      error instanceof Error ? error.message : "The StrideApp API could not fetch that link.",
+    );
+  }
+}
+
 async function fetchDirect(url: string): Promise<FetchedSource> {
   const response = await fetch(url, { redirect: "follow", mode: "cors" });
   return responseToSource(response, url);
@@ -440,26 +453,29 @@ async function fetchDirect(url: string): Promise<FetchedSource> {
 export async function extractLink(input: string): Promise<ExtractedSource> {
   const url = normalizeSourceUrl(input);
   let fetched: FetchedSource | null = null;
-  let firstError: unknown = null;
+  const errors: unknown[] = [];
 
-  try {
-    fetched = await fetchThroughProxy(url);
-  } catch (error) {
-    firstError = error;
+  // The dev middleware is fastest locally. In production the API link reader
+  // handles hosts such as Google Drive that do not send CORS headers.
+  for (const attempt of [fetchThroughProxy, fetchThroughApi, fetchDirect]) {
+    try {
+      fetched = await attempt(url);
+      break;
+    } catch (error) {
+      errors.push(error);
+    }
   }
 
   if (!fetched) {
-    try {
-      fetched = await fetchDirect(url);
-    } catch (error) {
-      throw new ExtractError(
-        error instanceof ExtractError
-          ? error.message
-          : firstError instanceof ExtractError
-            ? firstError.message
-            : "StrideApp could not download that link. Make sure the file is public, or upload it directly.",
-      );
-    }
+    const extractErrors = errors.filter((error): error is ExtractError => error instanceof ExtractError);
+    const useful = extractErrors.find(
+      (error) => error.message !== "The link reader is not available on this host.",
+    );
+    throw new ExtractError(
+      useful?.message ??
+        extractErrors[0]?.message ??
+        "StrideApp could not download that link. Make sure the file is public, or upload it directly.",
+    );
   }
 
   const contentType = fetched.mimeType.toLowerCase();

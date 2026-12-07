@@ -31,11 +31,12 @@ export function MobileNav() {
               key={item.href}
               href={item.href}
               prefetch
+              aria-label={item.label}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "group relative flex h-11 items-center rounded-full transition-all duration-200",
                 active
-                  ? "gap-1.5 bg-coral px-2 pr-3 text-white shadow-[0_8px_24px_rgba(224,122,95,0.38)]"
+                  ? "gap-1 bg-coral px-2 pr-2.5 text-white shadow-[0_8px_24px_rgba(224,122,95,0.38)]"
                   : "w-11 justify-center text-[#8c8992] hover:bg-white/[0.06] hover:text-white",
               )}
             >

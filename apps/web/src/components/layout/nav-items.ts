@@ -1,9 +1,9 @@
 import {
+  Chat,
   Compass,
   House,
   Library,
   ListChecks,
-  Sparkles,
   TrendingUp,
   type IconType,
 } from "@/components/icons";
@@ -29,7 +29,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/ask/",
     label: "Ask your library",
     shortLabel: "Ask",
-    icon: Sparkles,
+    icon: Chat,
     description: "Grounded answers",
   },
   {

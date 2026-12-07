@@ -6,12 +6,14 @@ import { toast } from "sonner";
 import {
   Bell,
   BookOpen,
+  Camera,
   Check,
   Cloud,
   CloudOff,
   Database,
   Download,
   ExternalLink,
+  FileText,
   FolderOpen,
   Github,
   GraduationCap,
@@ -23,13 +25,17 @@ import {
   Lock,
   LogOut,
   Mail,
+  Monitor,
+  Moon,
   RefreshCw,
   RotateCcw,
   Save,
   School,
+  Settings,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
   Target,
   Trash2,
   Upload,
@@ -40,6 +46,7 @@ import {
 import { PageHeader } from "@/components/common/page-header";
 import { CourseManager } from "@/components/courses/course-manager";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,6 +64,7 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError, apiBase } from "@/lib/api/client";
+import { avatarFileToDataUrl } from "@/lib/avatar";
 import { db } from "@/lib/db/database";
 import {
   exportAllData,
@@ -79,7 +87,8 @@ import {
   requestNotificationPermission,
   sendTestNotification,
 } from "@/lib/notifications";
-import type { CloudSnapshotMeta, Profile } from "@/lib/types";
+import { applyTheme, normalizeTheme } from "@/lib/theme";
+import type { CloudSnapshotMeta, Profile, ThemePreference } from "@/lib/types";
 import { cn, downloadJson, formatBytes } from "@/lib/utils";
 
 const GITHUB_URL = import.meta.env.VITE_GITHUB_URL || "https://github.com/thedesigngrandmaster/strideapp";
@@ -152,7 +161,10 @@ export function SettingsClient() {
   const [snapshotMeta, setSnapshotMeta] = useState<CloudSnapshotMeta | null>(null);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const outbox = useLiveQuery(() => db.outbox.count(), []);
 
   useEffect(() => {
@@ -303,6 +315,60 @@ export function SettingsClient() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const changeAvatar = async (file: File | null) => {
+    if (!file) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const avatarUrl = await avatarFileToDataUrl(file);
+      await updateProfile({ avatarUrl });
+      toast("Profile photo updated", {
+        description: "It will appear in the top bar, sidebar, and cloud backups.",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not update that photo.";
+      setAvatarError(message);
+      toast.error("Could not update your photo", { description: message });
+    } finally {
+      setAvatarBusy(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  };
+
+  const removeAvatar = async () => {
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      await updateProfile({ avatarUrl: "" });
+      toast("Profile photo removed", { description: "The grey StrideApp owl is back." });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not remove that photo.";
+      setAvatarError(message);
+      toast.error("Could not remove your photo", { description: message });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const activeTheme = normalizeTheme(profile?.theme);
+
+  const changeTheme = async (theme: ThemePreference) => {
+    applyTheme(theme);
+    try {
+      await updateProfile({ theme });
+      toast(theme === "soft-dark" ? "Not-so-dark mode is on" : "Off-white mode is on", {
+        description:
+          theme === "soft-dark"
+            ? "A softer charcoal background with off-white text."
+            : "The warm paper background you started with.",
+      });
+    } catch (error) {
+      toast.error("Could not save your appearance", {
+        description: error instanceof Error ? error.message : "Try again.",
+      });
     }
   };
 
@@ -573,27 +639,219 @@ export function SettingsClient() {
     <div className="stagger space-y-5">
       <PageHeader
         eyebrow="Settings"
-        title="Make it fit your life."
-        description="Everything here is stored on this device first. Cloud sync and server answers are optional, never required."
+        title="Make StrideApp feel like yours."
+        description="Change your photo, reading comfort, reminders, backups, and connections. Everything starts on this device."
         action={
-          <Button onClick={() => void save()} disabled={saving}>
+          <Button onClick={() => void save()} disabled={saving} title="Save profile and study preferences">
             {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
             Save changes
           </Button>
         }
       />
 
+      <nav
+        aria-label="Settings sections"
+        className="rounded-3xl border border-border bg-card p-4 shadow-soft"
+      >
+        <h2 className="sr-only">Settings sections</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-display text-[15px]">What would you like to change?</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Pick a section below, or scroll through everything at your own pace.
+            </p>
+          </div>
+          <span className="rounded-full bg-primary-soft px-2.5 py-1 text-[10px] font-medium text-primary">
+            Saved on this device
+          </span>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {[
+            { href: "#appearance", label: "Appearance", icon: Sun },
+            { href: "#profile", label: "Profile & photo", icon: User },
+            { href: "#study", label: "Study reminders", icon: Bell },
+            { href: "#account", label: "Backup & devices", icon: Cloud },
+            { href: "#drive", label: "Google Drive", icon: FolderOpen },
+            { href: "#data", label: "Data & storage", icon: Database },
+          ].map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              <item.icon className="size-3.5 text-primary" />
+              {item.label}
+            </a>
+          ))}
+        </div>
+        <p className="mt-3 text-[10.5px] leading-relaxed text-muted-foreground">
+          Appearance and your photo save right away. Use <strong className="font-medium text-foreground">Save changes</strong> after editing your profile or study goals.
+        </p>
+      </nav>
+
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">
-          <Card>
+          <Card id="appearance">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-[19px]">
+                <Monitor className="size-4 text-primary" />
+                Appearance
+              </CardTitle>
+              <p className="text-[12px] text-muted-foreground">
+                Choose what is easiest on your eyes. Both options keep text at WCAG AA contrast
+                or better.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-border bg-muted/30 p-4">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary">
+                    {activeTheme === "soft-dark" ? (
+                      <Moon className="size-5" />
+                    ) : (
+                      <Sun className="size-5" />
+                    )}
+                  </span>
+                  <div>
+                    <p className="font-display text-[14px]">
+                      {activeTheme === "soft-dark" ? "Not-so-dark mode" : "Off-white mode"}
+                    </p>
+                    <p className="mt-1 max-w-md text-[11px] leading-relaxed text-muted-foreground">
+                      {activeTheme === "soft-dark"
+                        ? "A soft charcoal background with off-white text. Easier in low light."
+                        : "The warm paper background StrideApp started with. Easy to read in daylight."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[10.5px] font-medium text-muted-foreground">
+                    Not-so-dark
+                  </span>
+                  <Switch
+                    checked={activeTheme === "soft-dark"}
+                    onCheckedChange={(checked) =>
+                      void changeTheme(checked ? "soft-dark" : "off-white")
+                    }
+                    aria-label="Use not-so-dark mode"
+                  />
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    value: "off-white" as const,
+                    title: "Off-white",
+                    description: "Warm paper, dark ink",
+                    swatch: "#faf7f2",
+                    ink: "#241c26",
+                  },
+                  {
+                    value: "soft-dark" as const,
+                    title: "Not-so-dark",
+                    description: "Soft charcoal, off-white ink",
+                    swatch: "#211d22",
+                    ink: "#f4efe8",
+                  },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => void changeTheme(option.value)}
+                    aria-pressed={activeTheme === option.value}
+                    className={cn(
+                      "flex items-center gap-3 rounded-2xl border p-3 text-left transition-colors",
+                      activeTheme === option.value
+                        ? "border-primary bg-primary-soft/50"
+                        : "border-border hover:border-primary/30",
+                    )}
+                  >
+                    <span
+                      className="grid size-10 shrink-0 place-items-center rounded-xl border border-black/10 font-display text-[13px]"
+                      style={{ background: option.swatch, color: option.ink }}
+                      aria-hidden="true"
+                    >
+                      Aa
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 font-display text-[12.5px] font-medium">
+                        {option.title}
+                        {activeTheme === option.value && <Check className="size-3.5 text-primary" />}
+                      </span>
+                      <span className="block text-[10.5px] text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card id="profile">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
                 <User className="size-4 text-primary" />
-                Profile
+                Your profile
               </CardTitle>
-              <p className="text-[12px] text-muted-foreground">Used for greetings and your study context.</p>
+              <p className="text-[12px] text-muted-foreground">
+                This is how StrideApp greets you and understands your course.
+              </p>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4 rounded-3xl border border-border/80 bg-muted/30 p-4">
+                <Avatar
+                  name={form.name || profile?.name || "Student"}
+                  src={profile?.avatarUrl}
+                  className="size-16 ring-4 ring-card"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-[15px]">Your photo</p>
+                  <p className="mt-1 max-w-md text-[11px] leading-relaxed text-muted-foreground">
+                    A grey StrideApp owl is used until you add a photo. Images are cropped to a
+                    square and compressed before they are saved on this device.
+                  </p>
+                  {avatarError && (
+                    <p className="mt-2 text-[10.5px] leading-relaxed text-destructive">{avatarError}</p>
+                  )}
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      aria-label="Choose profile photo"
+                      onChange={(event) => void changeAvatar(event.target.files?.[0] ?? null)}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => avatarInputRef.current?.click()}
+                      disabled={avatarBusy}
+                    >
+                      {avatarBusy ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="size-3.5" />
+                      )}
+                      {profile?.avatarUrl ? "Change photo" : "Add photo"}
+                    </Button>
+                    {profile?.avatarUrl && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void removeAvatar()}
+                        disabled={avatarBusy}
+                      >
+                        <Trash2 className="size-3.5" />
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Name" htmlFor="name">
                   <Input id="name" value={form.name} onChange={(event) => update("name", event.target.value)} />
@@ -743,11 +1001,11 @@ export function SettingsClient() {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
                 <Cloud className="size-4 text-primary" />
-                Stride Cloud account
+                Backup & other devices
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                Optional. Use the same account on Android, iPhone, macOS, Linux, or any
-                browser. Local study stays offline until you back it up.
+                Optional. Sign in once, then back up here and restore on your phone, laptop, or
+                another browser. Your study stays private until you choose to back it up.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -962,8 +1220,9 @@ export function SettingsClient() {
                   <div className="flex items-start gap-2 rounded-2xl bg-muted/40 p-3 text-[10.5px] leading-relaxed text-muted-foreground">
                     <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
                     <span>
-                      Your local library is still the source of truth. Restoring replaces this
-                      device’s library with the cloud snapshot.
+                      To continue on another device, sign in there with the same account and choose
+                      Restore on this device. Restoring replaces that device’s library with this
+                      snapshot.
                     </span>
                   </div>
                 </>
@@ -973,13 +1232,15 @@ export function SettingsClient() {
 
           <CourseManager />
 
-          <Card>
+          <Card id="study">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
                 <Target className="size-4 text-primary" />
-                Study rhythm
+                Study reminders & goals
               </CardTitle>
-              <p className="text-[12px] text-muted-foreground">Gentle targets, not deadlines.</p>
+              <p className="text-[12px] text-muted-foreground">
+                Gentle targets and one optional reminder. No pressure, no deadlines.
+              </p>
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1052,11 +1313,11 @@ export function SettingsClient() {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
                 <Cloud className="size-4 text-primary" />
-                Google Drive & sync
+                Google Drive
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                Connect the optional API, then import any Drive folder from the Library.
-                Originals stay in Drive; StrideApp keeps the extracted text.
+                Bring in a Drive folder from the Library. Your originals stay in Drive;
+                StrideApp only keeps the text it needs for answers.
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -1087,24 +1348,37 @@ export function SettingsClient() {
                 </Button>
               </div>
 
-              <Field
-                label="API URL"
-                htmlFor="backendUrl"
-                hint="Optional. Leave empty to use on-device indexing and public Drive links."
-              >
-                <div className="flex gap-2">
-                  <Input
-                    id="backendUrl"
-                    value={form.backendUrl}
-                    onChange={(event) => update("backendUrl", event.target.value)}
-                    placeholder="http://localhost:8080"
-                  />
-                  <Button variant="outline" onClick={() => void testBackend()} disabled={testing} className="shrink-0">
-                    {testing ? <Loader2 className="size-4 animate-spin" /> : <Wifi className="size-4" />}
-                    Test
-                  </Button>
+              <details className="group rounded-2xl border border-border p-3.5">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-[12px] font-medium [&::-webkit-details-marker]:hidden">
+                  <span className="flex items-center gap-2">
+                    <Settings className="size-3.5 text-primary" />
+                    Connection details
+                  </span>
+                  <span className="text-[10.5px] font-normal text-muted-foreground">
+                    Usually left as-is
+                  </span>
+                </summary>
+                <div className="mt-3">
+                  <Field
+                    label="API URL"
+                    htmlFor="backendUrl"
+                    hint="Optional. Leave empty to use on-device indexing and public Drive links."
+                  >
+                    <div className="flex gap-2">
+                      <Input
+                        id="backendUrl"
+                        value={form.backendUrl}
+                        onChange={(event) => update("backendUrl", event.target.value)}
+                        placeholder="http://localhost:8080"
+                      />
+                      <Button variant="outline" onClick={() => void testBackend()} disabled={testing} className="shrink-0">
+                        {testing ? <Loader2 className="size-4 animate-spin" /> : <Wifi className="size-4" />}
+                        Test
+                      </Button>
+                    </div>
+                  </Field>
                 </div>
-              </Field>
+              </details>
 
               <Field
                 label="Drive folder"
@@ -1157,13 +1431,15 @@ export function SettingsClient() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card id="answers">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
                 <Sparkles className="size-4 text-primary" />
-                Answer engine
+                How answers work
               </CardTitle>
-              <p className="text-[12px] text-muted-foreground">Local retrieval always works offline.</p>
+              <p className="text-[12px] text-muted-foreground">
+                On-device answers work offline. Server answers are optional and need the API.
+              </p>
             </CardHeader>
             <CardContent className="space-y-3">
               {[
@@ -1207,14 +1483,15 @@ export function SettingsClient() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card id="data">
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[19px]">
                 <Database className="size-4 text-primary" />
-                Data & storage
+                Backups & storage
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                IndexedDB is the source of truth on the web.
+                Your library lives in this browser. Export a backup before clearing it or moving
+                to another device.
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -1222,13 +1499,17 @@ export function SettingsClient() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[12.5px] font-medium">
                     <HardDrive className="size-4 text-primary" />
-                    Local storage
+                    Space used on this device
                   </div>
                   <Badge variant={storage?.persisted ? "success" : "outline"}>
-                    {storage?.persisted ? "Persistent" : "Best effort"}
+                    {storage?.persisted ? "Extra safe" : "Standard"}
                   </Badge>
                 </div>
-                <Progress value={usagePercent} className="mt-3" />
+                <Progress
+                  value={usagePercent}
+                  className="mt-3"
+                  aria-label={`Storage used: ${usagePercent}%`}
+                />
                 <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-muted-foreground">
                   <span>
                     {storage ? `${formatBytes(storage.usage)} of ${formatBytes(storage.quota)}` : "Estimating…"}
@@ -1236,10 +1517,15 @@ export function SettingsClient() {
                   <span>{usagePercent}% used</span>
                 </div>
                 {!storage?.persisted && (
-                  <Button variant="outline" size="sm" className="mt-3" onClick={() => void persistStorage()}>
-                    <ShieldCheck className="size-3.5" />
-                    Ask browser to persist
-                  </Button>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => void persistStorage()}>
+                      <ShieldCheck className="size-3.5" />
+                      Keep my library safer
+                    </Button>
+                    <span className="text-[10px] text-muted-foreground">
+                      Asks the browser not to clear it automatically.
+                    </span>
+                  </div>
                 )}
               </div>
 
@@ -1263,23 +1549,40 @@ export function SettingsClient() {
                     event.target.value = "";
                   }}
                 />
-                <Button variant="outline" onClick={() => void flush()}>
-                  <RefreshCw className="size-4" />
-                  Flush sync queue
-                  {typeof outbox === "number" && outbox > 0 && (
-                    <span className="ml-1 rounded-full bg-primary-soft px-1.5 text-[10px] text-primary">{outbox}</span>
-                  )}
-                </Button>
                 <Button variant="outline" onClick={() => setConfirm("library")}>
                   <RotateCcw className="size-4" />
                   Clear library
                 </Button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-muted/40 px-3.5 py-2.5 text-[10.5px] text-muted-foreground">
-                <span>Last sync: {lastSync ? new Date(lastSync).toLocaleString() : "never"}</span>
-                <span>{typeof outbox === "number" ? `${outbox} queued change${outbox === 1 ? "" : "s"}` : "—"}</span>
-              </div>
+              <details className="rounded-2xl border border-border p-3.5">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-[12px] font-medium [&::-webkit-details-marker]:hidden">
+                  <span className="flex items-center gap-2">
+                    <RefreshCw className="size-3.5 text-primary" />
+                    Sync details
+                  </span>
+                  <span className="text-[10.5px] font-normal text-muted-foreground">
+                    Only needed if a sync looks stuck
+                  </span>
+                </summary>
+                <div className="mt-3 space-y-2.5">
+                  <Button variant="outline" size="sm" onClick={() => void flush()}>
+                    <RefreshCw className="size-3.5" />
+                    Retry pending sync
+                    {typeof outbox === "number" && outbox > 0 && (
+                      <span className="ml-1 rounded-full bg-primary-soft px-1.5 text-[10px] text-primary">{outbox}</span>
+                    )}
+                  </Button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 px-3 py-2 text-[10.5px] text-muted-foreground">
+                    <span>Last sync: {lastSync ? new Date(lastSync).toLocaleString() : "never"}</span>
+                    <span>
+                      {typeof outbox === "number"
+                        ? `${outbox} queued change${outbox === 1 ? "" : "s"}`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+              </details>
 
               <button
                 onClick={() => setConfirm("clear")}
@@ -1374,6 +1677,20 @@ export function SettingsClient() {
                 >
                   <Download className="size-3.5" />
                   Download
+                </Link>
+                <Link
+                  href="/privacy/"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+                >
+                  <ShieldCheck className="size-3.5" />
+                  Privacy
+                </Link>
+                <Link
+                  href="/terms/"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+                >
+                  <FileText className="size-3.5" />
+                  Terms
                 </Link>
               </div>
               <p className="mt-3 text-[10px] text-muted-foreground">Version 0.1.0 · MVP</p>

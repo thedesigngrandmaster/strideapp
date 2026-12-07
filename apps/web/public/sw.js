@@ -1,8 +1,10 @@
 /* StrideApp service worker — dependency-free, versioned, offline-first. */
-const CACHE_VERSION = "stride-v5";
+const CACHE_VERSION = "stride-v8";
 const ROUTES = [
   "/",
   "/download/",
+  "/privacy/",
+  "/terms/",
   "/login/",
   "/signup/",
   "/onboarding/",
@@ -18,7 +20,9 @@ const ROUTES = [
 ];
 const STATIC_FILES = [
   "/manifest.webmanifest",
+  "/robots.txt",
   "/icons/icon.svg",
+  "/icons/avatar-owl.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/maskable-512.png",
