@@ -12,6 +12,7 @@ import type { DriveFile } from "@/lib/drive/google-drive";
 import { generateQuizForDocument, generateTopicForDocument } from "@/lib/study/generate";
 import type {
   Chunk,
+  Course,
   ReadingSession,
   SessionAttachment,
   StudyDocument,
@@ -110,7 +111,10 @@ async function createShell(input: {
   return document;
 }
 
-async function findOrCreateTopic(document: StudyDocument): Promise<Topic> {
+async function findOrCreateTopic(
+  document: StudyDocument,
+  course?: Course,
+): Promise<Topic> {
   const name = document.name.replace(/\.[a-z0-9]+$/i, "").trim() || "Untitled source";
   const existing = await db.topics.where("name").equals(name).first();
   if (existing) {
@@ -120,7 +124,6 @@ async function findOrCreateTopic(document: StudyDocument): Promise<Topic> {
     return updated;
   }
 
-  const course = document.courseId ? await getCourse(document.courseId) : undefined;
   const topic = generateTopicForDocument(document, await db.topics.count(), course);
   await db.topics.put(topic);
   return topic;
@@ -149,6 +152,10 @@ async function indexExtracted(
     error: undefined,
   };
 
+  const course = readyDocument.courseId
+    ? await getCourse(readyDocument.courseId)
+    : undefined;
+
   await db.transaction(
     "rw",
     [db.documents, db.chunks, db.topics, db.quizzes, db.questions],
@@ -157,7 +164,7 @@ async function indexExtracted(
       await db.chunks.bulkPut(chunks);
 
       if (readyDocument.temporary) return;
-      const topic = await findOrCreateTopic(readyDocument);
+      const topic = await findOrCreateTopic(readyDocument, course);
       const generated = generateQuizForDocument(readyDocument, chunks, topic);
       if (generated) {
         await db.quizzes.put(generated.quiz);
