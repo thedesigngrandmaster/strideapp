@@ -91,17 +91,21 @@ To use Google Drive, create an OAuth client in Google Cloud Console with the red
 The production deployment runs the static Vite app and the serverless API from `apps/web`. Accounts
 and snapshots are private Vercel Blob objects, and sessions use signed HttpOnly cookies.
 
-Set these Vercel environment variables for **Production**:
+Set these Vercel environment variables for **Production**, **Preview**, and **Development**:
 
 - `VITE_API_URL=/api` — same-origin API requests.
 - `AUTH_SECRET` — a long random string used to sign sessions and OAuth state.
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` — the Google OAuth client.
-- `GOOGLE_REDIRECT_URL=https://<your-domain>/api/v1/auth/google/callback`.
+- `VITE_GOOGLE_CLIENT_ID` — the same public client ID, embedded in the web build for the Google
+  Identity Services popup. Never put the client secret in a `VITE_*` variable.
 - `BLOB_READ_WRITE_TOKEN` — created when the Vercel Blob store is connected.
 
-Add that exact redirect URI to the Google Cloud OAuth client. Deploy only `apps/web` (or stage that
-directory before deploying) so local `.env` files and the Go API secrets are never uploaded.
-`apps/web/vercel.json` routes `/api/*` to `apps/web/api/index.js` and falls back to the SPA.
+Add the production web origin (for example `https://stride-tdg.vercel.app`) to **Authorized
+JavaScript origins** in the Google Cloud OAuth client. The deployed web app does not need a redirect
+URI. `GOOGLE_REDIRECT_URL` is only for the Go API / self-hosted redirect fallback. Deploy only
+`apps/web` (or stage that directory before deploying) so local `.env` files and the Go API secrets
+are never uploaded. `apps/web/vercel.json` routes `/api/*` to `apps/web/api/index.js` and falls back
+to the SPA.
 
 ### 4. Self-hosted single-origin
 

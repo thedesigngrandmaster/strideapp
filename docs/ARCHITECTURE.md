@@ -261,11 +261,17 @@ Auth: HttpOnly `stride_session` cookie (SameSite=Lax locally, None+Secure when c
 `Authorization: Bearer`. Sessions are random tokens stored hashed in SQLite. n8n uses
 `X-Stride-Service` + HMAC, never a user session.
 
+The deployed Vercel web API additionally exposes `POST /api/v1/auth/google/token`. It verifies a
+Google Identity Services access token, creates/links the account, and stores the short-lived Drive
+grant. The Go API keeps the authorization-code redirect flow for self-hosting and refresh tokens.
+
 ---
 
 ## 6. Security & privacy
 
-- **OAuth tokens encrypted at rest** with AES-256-GCM; refresh tokens never reach the browser.
+- **OAuth tokens encrypted at rest** with AES-256-GCM; refresh tokens never reach the browser. The
+  deployed GIS popup gives the browser a short-lived access token, which is also stored in
+  `sessionStorage` for the browser-only Drive fallback.
 - **Minimal Google scopes:** Drive read-only + basic profile/email. No write scope.
 - **Origin allowlist** for CORS; credentialed requests only from configured origins.
 - **CSRF:** OAuth state cookie; mutations require same-site session. Production is same-origin.
