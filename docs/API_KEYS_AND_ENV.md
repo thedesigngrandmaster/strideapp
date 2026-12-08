@@ -2,10 +2,11 @@
 
 > **Production deployment note.** The deployed Stride Cloud API (`apps/web/api`) runs as Vercel
 > Functions and stores private account/snapshot objects in Vercel Blob. Its production variables are
-> `AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-> `GOOGLE_REDIRECT_URL=https://<domain>/api/v1/auth/google/callback`,
-> `BLOB_READ_WRITE_TOKEN`, and `VITE_API_URL=/api`. The Go API checklist in this document applies to
-> local development and self-hosting.
+> `AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VITE_GOOGLE_CLIENT_ID`,
+> `BLOB_READ_WRITE_TOKEN`, and `VITE_API_URL=/api`. The web build needs the public
+> `VITE_GOOGLE_CLIENT_ID`; the server uses `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+> `GOOGLE_REDIRECT_URL` is only needed for the Go API / self-hosted redirect fallback. The Go API
+> checklist in this document applies to local development and self-hosting.
 
 This page is the complete key checklist for running StrideApp locally or in production. It is
 written for the current codebase:
@@ -31,7 +32,8 @@ external quality upgrades.
 | Local web app + IndexedDB | none | No key | — |
 | Browser OCR (printed + handwriting) | none* | No key | `apps/web` (tesseract.js) |
 | Email/password accounts | `SESSION_SECRET` | Yes for cloud accounts | `apps/api/.env` |
-| Google sign-in + Drive | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URL` | Yes for Google/Drive | `apps/api/.env` |
+| Google sign-in + Drive (deployed web) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VITE_GOOGLE_CLIENT_ID` | Yes for Google/Drive | Server env + `apps/web/.env` |
+| Go API / redirect fallback | `GOOGLE_REDIRECT_URL` | Optional | `apps/api/.env` |
 | Browser-only Drive fallback | `VITE_GOOGLE_CLIENT_ID` | Optional | `apps/web/.env` |
 | YouTube recommendations in Go | `YOUTUBE_API_KEY` | Optional | `apps/api/.env` |
 | n8n orchestration | `N8N_SERVICE_TOKEN`, `N8N_SHARED_SECRET`, `N8N_ENCRYPTION_KEY` | Yes for n8n | API + n8n env |
@@ -95,33 +97,46 @@ Google Drive access uses OAuth, not an API key. An API key alone cannot read a p
      - `http://localhost:3000`
      - `http://localhost:8080`
      - your production web origin, e.g. `https://stride-tdg.vercel.app`
-   - **Authorized redirect URIs**:
+   - **Authorized redirect URIs** (only for the Go API / redirect fallback):
      - `http://localhost:8080/v1/auth/google/callback`
+     - optional: `https://stride-tdg.vercel.app/api/v1/auth/google/callback`
      - your production API callback, e.g. `https://api.yourdomain.com/v1/auth/google/callback`
-6. Copy the **Client ID** and **Client secret** into `apps/api/.env`:
+6. Copy the **Client ID** and **Client secret** into the server environment:
 
 ```dotenv
 GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=GOCSPX-...
+# Only used by the Go API / redirect fallback:
 GOOGLE_REDIRECT_URL=http://localhost:8080/v1/auth/google/callback
 FRONTEND_URL=http://localhost:3000
 ALLOWED_ORIGINS=http://localhost:3000,https://stride-tdg.vercel.app
 ```
 
 7. The redirect URI in `GOOGLE_REDIRECT_URL` must match Google Cloud **exactly** (scheme, host, port,
-   path, no trailing slash).
-8. Optional browser-only fallback: put the same OAuth **Client ID** (never the secret) in
-   `apps/web/.env` as `VITE_GOOGLE_CLIENT_ID`. The Go API path is preferred because it keeps refresh
-   tokens encrypted on the server.
+   path, no trailing slash) when using the Go API / redirect fallback.
+8. Put the same OAuth **Client ID** (never the secret) in `apps/web/.env` as
+   `VITE_GOOGLE_CLIENT_ID`. This is required by the deployed web app's Google Identity Services
+   popup flow. It is a public identifier, not a secret.
 
 The app requests `drive.readonly` only. It does not request write access. A pasted Drive folder link
 alone never grants access; the user must complete Google OAuth.
 
+**Popup access-token limitation:** the deployed Google Identity Services flow returns a short-lived
+access token (about one hour) and no refresh token. Drive import works during that window; after it
+expires, reconnect Google Drive to grant a new token. The Go API redirect flow can store a refresh
+token instead and is the better choice for self-hosting.
+
 ### Common Google failures
 
-- `redirect_uri_mismatch` — the value in Google Cloud does not match `GOOGLE_REDIRECT_URL`.
+- `redirect_uri_mismatch` — only applies to the Go API / redirect fallback; the value in Google
+  Cloud does not match `GOOGLE_REDIRECT_URL`.
+- Popup says the origin is not allowed — add the exact web origin (for example
+  `https://stride-tdg.vercel.app`) to **Authorized JavaScript origins**.
 - `access_denied` — the account is not a test user while the consent screen is in Testing.
-- `Google Drive is not configured` — `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is empty.
+- `Google Drive is not configured` — `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is empty on the
+  API, or `VITE_GOOGLE_CLIENT_ID` is missing from the web build.
+- Drive says access expired after about an hour — reconnect Google Drive; the popup flow has no
+  refresh token.
 - Drive list works but files fail — the Drive API is not enabled, or the file is not owned/shared with
   the signed-in account.
 - CORS error — add the exact web origin to `ALLOWED_ORIGINS`.

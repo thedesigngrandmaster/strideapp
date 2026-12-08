@@ -1,8 +1,15 @@
 # Google Drive Setup
 
 StrideApp uses Google OAuth for private Drive access. A pasted folder link is only metadata — it
-does **not** grant access. The API exchanges an authorization code, stores encrypted tokens, and
-reads files with the minimum scope.
+does **not** grant access.
+
+There are two supported flows:
+
+- **Deployed web app (default):** Google Identity Services opens a popup, returns a short-lived
+  access token to the browser, and the Stride Cloud API verifies it, creates/links the account, and
+  stores the encrypted grant. This requires an **Authorized JavaScript origin**, not a redirect URI.
+- **Go API / self-host / redirect fallback:** the server uses the authorization-code redirect flow
+  and stores the encrypted refresh token. This requires an **Authorized redirect URI**.
 
 ## 1. Create the Google Cloud project
 
@@ -32,24 +39,31 @@ reads files with the minimum scope.
 
 1. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID**.
 2. Application type: **Web application**.
-3. Authorized JavaScript origins:
+3. Authorized JavaScript origins (required by the deployed app's popup flow):
    - `http://localhost:3000`
-   - `http://localhost:8080`
    - `https://stride-tdg.vercel.app` (current web app)
-   - your future `https://stride.app` and API origin when ready
-4. Authorized redirect URIs:
+   - your future `https://stride.app` origin when ready
+4. Authorized redirect URIs (required only for the Go API / redirect fallback):
    - `http://localhost:8080/v1/auth/google/callback` (local API)
-   - `https://api.yourdomain.com/v1/auth/google/callback` (production API)
-5. Copy the client ID and client secret into `apps/api/.env`:
+   - `https://stride-tdg.vercel.app/api/v1/auth/google/callback` (optional Vercel fallback)
+   - `https://api.yourdomain.com/v1/auth/google/callback` (future self-hosted API)
+5. Copy the client ID and client secret into the server environment:
 
 ```env
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
+# Only used by the Go API / redirect fallback:
 GOOGLE_REDIRECT_URL=http://localhost:8080/v1/auth/google/callback
 ```
 
+For the deployed web build, also set the public client ID:
+
+```env
+VITE_GOOGLE_CLIENT_ID=...
+```
+
 Do **not** put the client secret in `apps/web/.env` or any `VITE_*` variable. The web app only needs
-the public client ID if it renders a Google button that redirects to the API.
+the public client ID. The client ID is public by design; the secret stays server-side.
 
 ## 4. Configure the API
 
@@ -81,7 +95,8 @@ Check capabilities:
 curl http://localhost:8080/v1/config
 ```
 
-`googleDrive.configured` should be `true` and `redirectUri` should match the Google console.
+`googleDrive.configured` should be `true`. The deployed app also needs `VITE_GOOGLE_CLIENT_ID`
+available at build time, and its origin must be listed under **Authorized JavaScript origins**.
 
 ## 5. Connect from the app
 
@@ -89,13 +104,15 @@ curl http://localhost:8080/v1/config
 2. Go to **Settings → Google Drive & sync**.
 3. Confirm the API URL (for local development, `http://localhost:8080`).
 4. Click **Connect Google Drive**.
-5. Complete the Google consent screen.
-6. Return to the app. The Drive status should show connected.
+5. Complete the Google consent popup.
+6. The app exchanges the access token with Stride Cloud and shows Drive as connected.
 
-If the app is on `http://localhost:3000` and the API is on `http://localhost:8080`, the API must
-allow the web origin in `ALLOWED_ORIGINS`, and the session cookie must be usable for the redirect
-flow. For cross-site cookies in production, use HTTPS, `COOKIE_SECURE=true`, and
-`COOKIE_SAME_SITE=none`.
+The deployed popup flow does not use a redirect URI. If the popup says the origin is not allowed,
+add the exact origin to **Authorized JavaScript origins**.
+
+The access token from the popup flow is short-lived (about one hour). When it expires, the app asks
+you to reconnect; repeat the same popup. The Go API redirect flow can store a refresh token instead,
+which is why it remains useful for self-hosting.
 
 ## 6. Import a folder
 
@@ -149,8 +166,10 @@ Testing and add each tester individually.
 
 | Symptom | Likely fix |
 | --- | --- |
-| `redirect_uri_mismatch` | The URI in Google Console must exactly match `GOOGLE_REDIRECT_URL`, including scheme, host, port, and path. |
-| `Google sign-in is not configured` | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is empty; restart the API. |
+| `redirect_uri_mismatch` | Only affects the Go API / redirect fallback. The URI in Google Console must exactly match `GOOGLE_REDIRECT_URL`, including scheme, host, port, and path. |
+| Popup says the origin is not allowed | Add the exact web origin (for example `https://stride-tdg.vercel.app`) to **Authorized JavaScript origins**. |
+| `Google sign-in is not configured` | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is empty on the API, or `VITE_GOOGLE_CLIENT_ID` is missing from the web build. |
+| Drive says “access expired” after about an hour | The popup flow has no refresh token. Reconnect Google Drive to get a new short-lived token. |
 | Cookie not set | Use `COOKIE_SECURE=false` on local HTTP, or HTTPS + `COOKIE_SECURE=true` in production. |
 | CORS error | Add the web origin to `ALLOWED_ORIGINS` and restart the API. |
 | `access_denied` / “app has not completed verification” | Add the signed-in Google account as a test user, or publish the app and complete verification. See the section above. |

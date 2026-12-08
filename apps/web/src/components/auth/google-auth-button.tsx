@@ -1,13 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Cloud, Loader2 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { api, apiBase } from "@/lib/api/client";
+import {
+  connectGoogleIdentity,
+  isGoogleDriveConfigured,
+  prepareGoogleDrive,
+} from "@/lib/drive/google-drive";
 import { useAuth } from "@/lib/hooks/use-auth";
 
 /**
- * Starts the server-side OAuth flow and returns to /auth/cloud, which turns
- * the verified Google session into a local offline profile.
+ * Runs Google Identity Services in a popup, exchanges the resulting access
+ * token for a Stride Cloud session, then loads /auth/cloud to adopt the
+ * account locally. This avoids the OAuth redirect-URI requirement entirely.
  */
 export function GoogleAuthButton({
   label = "Continue with Google",
@@ -19,34 +25,37 @@ export function GoogleAuthButton({
   const auth = useAuth();
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (isGoogleDriveConfigured()) void prepareGoogleDrive().catch(() => {});
+  }, []);
+
   const start = async () => {
     const base = apiBase(auth.profile?.backendUrl);
+    if (!isGoogleDriveConfigured()) {
+      toast.error("Google sign-in is unavailable", {
+        description:
+          "This build is missing its public Google client ID. Set VITE_GOOGLE_CLIENT_ID and redeploy.",
+      });
+      return;
+    }
+
     setBusy(true);
     try {
-      await api.health(base);
-      let configured = true;
-      try {
-        const config = await api.config(base);
-        configured = config.googleDrive.configured;
-      } catch {
-        // Older API builds may not expose config. Let the start endpoint decide.
-      }
-      if (!configured) {
-        throw new Error(
-          "Google sign-in is not configured on Stride Cloud yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the deployment.",
-        );
-      }
+      const token = await connectGoogleIdentity();
+      await api.googleToken(base, {
+        access_token: token.accessToken,
+        expires_in: token.expiresIn,
+        scope: token.scope,
+        token_type: "Bearer",
+        mode: "signin",
+      });
       const redirect = `${window.location.origin}/auth/cloud?api=${encodeURIComponent(base)}`;
-      window.location.href = `${base}/v1/auth/google/start?switch=1&redirect=${encodeURIComponent(
-        redirect,
-      )}`;
+      window.location.assign(redirect);
     } catch (error) {
       setBusy(false);
       toast.error("Google sign-in is unavailable", {
         description:
-          error instanceof Error
-            ? error.message
-            : "Check the API URL and try again.",
+          error instanceof Error ? error.message : "Check your connection and try again.",
       });
     }
   };

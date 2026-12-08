@@ -3,10 +3,10 @@
 > **Last updated:** 2026-12-08  
 > **Repository:** `thedesigngrandmaster/strideapp`  
 > **Current branch:** `main`  
-> **Code baseline:** `613b2d4 Add server-backed accounts and cross-device sync`  
+> **Code baseline:** current `main` (server-backed accounts + Google Identity Services auth)
 > **Production:** <https://stride-tdg.vercel.app>  
 > **Vercel project:** `stride`  
-> **Status:** live personal MVP; one external Google OAuth configuration step remains before production Google sign-in can complete.
+> **Status:** live personal MVP. Production Google sign-in now uses a Google Identity Services popup and exchanges the token with Stride Cloud; a real browser sign-in/Drive smoke test is the remaining verification step.
 
 This document is the onboarding brief for a senior developer joining StrideApp. It explains what the
 product is, why it is built this way, what already works, what changed in the latest workstream, what
@@ -36,8 +36,11 @@ The previous workstream focused on three outcomes:
 2. Make Google sign-in work from the deployed app, not only localhost.
 3. Replace device-bound accounts with server-backed accounts so study data can follow the student.
 
-The code and deployment for all three are in place. The only remaining external action is adding the
-production Google callback URL to the Google Cloud OAuth client’s authorized redirect URIs.
+The code and deployment for all three are in place. Google sign-in no longer depends on a redirect
+URI in the deployed web app: it uses Google Identity Services in a popup, then exchanges the
+short-lived access token at `POST /api/v1/auth/google/token`. The Google Cloud OAuth client still
+needs the production origin under **Authorized JavaScript origins**, and a real browser
+sign-in/Drive smoke test remains.
 
 ---
 
@@ -83,8 +86,8 @@ A university student who:
 | Web app | **Live** | Vercel static deployment; React PWA. |
 | Server accounts | **Working** | Email/password accounts stored in private Vercel Blob. |
 | Sessions | **Working** | Signed HMAC HttpOnly cookie, 30-day lifetime. |
-| Google OAuth code | **Working in code** | Start/callback routes, encrypted Drive token, server-side Drive proxy. |
-| Google OAuth production login | **Blocked externally** | Add `https://stride-tdg.vercel.app/api/v1/auth/google/callback` to the Google Cloud OAuth client. |
+| Google OAuth code | **Working in code** | GIS popup token exchange, encryption, server-side Drive proxy; redirect routes remain for Go/self-host. |
+| Google OAuth production login | **Implemented; browser test pending** | Uses `POST /api/v1/auth/google/token`; requires the production origin in **Authorized JavaScript origins**. |
 | Cross-device restore | **Working** | Automatic restore on a new device after sign-in. |
 | Automatic backup | **Working** | Snapshot upload when IndexedDB is dirty; retries on boot, online, visibility change, and every 60 seconds. |
 | Offline use | **Working** | IndexedDB + service worker app-shell cache; `/api/*` bypasses the service-worker cache. |
@@ -96,8 +99,9 @@ A university student who:
 | Production smoke tests | **Passing** | Health, config, auth start, snapshots, gzip, SPA, service worker verified with `curl --resolve`. |
 | Real production browser test | **Not completed here** | This environment’s DNS returns unreachable Vercel edge IPs; `curl --resolve` is the workaround. |
 
-Latest known production deployment: `dpl_HXmahm4TB8BUm7JYgkL8iHt6UMSD`, aliased to
-`https://stride-tdg.vercel.app`, state `READY`.
+Latest known production deployment: `dpl_GUeffEM3KB4Zfs53swhp6T7RxEN4`, aliased to
+`https://stride-tdg.vercel.app`, state `READY`. It includes the GIS auth flow and service-worker
+cache `stride-v11`.
 
 ---
 
@@ -115,7 +119,7 @@ Latest known production deployment: `dpl_HXmahm4TB8BUm7JYgkL8iHt6UMSD`, aliased 
 │  ├─ IndexedDB via Dexie  ← offline cache + local working copy       │
 │  ├─ Local retrieval / extractive answers / quiz generation          │
 │  ├─ pdf.js text extraction, tesseract.js OCR, fflate gzip           │
-│  ├─ Service worker (stride-v10) ← app shell cache                   │
+│  ├─ Service worker (stride-v11) ← app shell cache                   │
 │  └─ Cloud sync helper ← dirty marker + snapshot backup              │
 │                                                                     │
 │              same-origin fetch("/api/...") in production            │
@@ -125,7 +129,7 @@ Latest known production deployment: `dpl_HXmahm4TB8BUm7JYgkL8iHt6UMSD`, aliased 
 │ Vercel                                                              │
 │  ├─ Static Vite build                                               │
 │  ├─ /api/* → apps/web/api/index.js                                  │
-│  │   ├─ auth: register, login, logout, Google start/callback        │
+│  │   ├─ auth: register, login, logout, Google token/start/callback  │
 │  │   ├─ sessions: HMAC-signed HttpOnly cookie                       │
 │  │   ├─ accounts + snapshots: private Vercel Blob                   │
 │  │   ├─ Drive proxy: list, metadata, content                        │
@@ -246,7 +250,7 @@ StrideApp/
 │   │   │       └── links.js         # Public-link fetch + SSRF checks
 │   │   ├── public/
 │   │   │   ├── fonts/               # Self-hosted woff2 fonts
-│   │   │   └── sw.js                # Service worker, cache version stride-v10
+│   │   │   └── sw.js                # Service worker, cache version stride-v11
 │   │   ├── src/
 │   │   │   ├── components/          # Feature and UI components
 │   │   │   ├── layouts/             # App and auth shells
@@ -335,27 +339,31 @@ The restore path is automatic. Settings also exposes manual backup and restore f
 
 ### 7.5 Google sign-in
 
+The deployed web app uses Google Identity Services (GIS) in a popup. This avoids the OAuth redirect
+URI, which is not allowlisted on the current Google client.
+
 ```text
-Login/Signup
-  → GET /api/v1/auth/google/start
-  → Google consent screen (openid email profile drive.readonly)
-  → GET /api/v1/auth/google/callback
-  → server verifies state + exchanges code
-  → server reads userinfo
-  → server upserts account and encrypts Drive token
-  → server sets session cookie
-  → redirect to /auth/cloud
-  → client calls /api/v1/me
-  → client adopts server account and restores snapshot if needed
+Login/Signup/Settings/Drive import
+  → load https://accounts.google.com/gsi/client
+  → google.accounts.oauth2.initTokenClient (popup)
+  → Google consent (openid email profile drive.readonly)
+  → browser receives a short-lived access token
+  → POST /api/v1/auth/google/token
+  → server verifies the token with Google userinfo
+  → server upserts/links the account and stores the encrypted Drive grant
+  → server sets the session cookie
+  → login/signup: navigate to /auth/cloud
+  → client calls /api/v1/me, adopts the server account, restores snapshot if needed
 ```
 
-The OAuth request uses `access_type=offline` and `prompt=select_account consent`. The
-`drive.readonly` scope is requested so Drive import can continue to work through the serverless API.
-The Google token is encrypted with AES-256-GCM before it is written to Blob.
+The web build needs `VITE_GOOGLE_CLIENT_ID`, and the production origin must be in **Authorized
+JavaScript origins**. The server uses `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`; the secret never
+reaches the browser.
 
-**Current external blocker:** the Google Cloud OAuth client must allow the exact production callback
-URL. Until that allowlist entry exists, Google will reject the callback even though the app and Vercel
-configuration are correct.
+The GIS access token lasts about one hour and has no refresh token. When it expires, the app asks the
+student to reconnect Google Drive. The Go API still supports the authorization-code redirect flow
+(`/v1/auth/google/start` and `/callback`) with `access_type=offline`, which can store a refresh token
+for self-hosting. Both token types are encrypted with AES-256-GCM before they are written to Blob.
 
 ### 7.6 Daily study loop
 
@@ -474,7 +482,8 @@ The production API is a single Vercel Function router. All routes are same-origi
 | `POST` | `/api/v1/auth/login` | Verify password and create a session. |
 | `POST` | `/api/v1/auth/logout` | Clear the session cookie. |
 | `GET` | `/api/v1/me` | Return the current account and Drive connection state. |
-| `GET` | `/api/v1/auth/google/start` | Start Google OAuth with signed state. |
+| `POST` | `/api/v1/auth/google/token` | Verify a GIS access token, upsert/link account, store Drive grant, set session. |
+| `GET` | `/api/v1/auth/google/start` | Start the Go/self-host OAuth redirect with signed state. |
 | `GET` | `/api/v1/auth/google/callback` | Verify state, exchange code, upsert account, set session. |
 
 ### Snapshots
@@ -700,9 +709,10 @@ leaves room to replace snapshots with incremental sync later.
 | --- | --- |
 | `VITE_API_URL` | Set to `/api` for same-origin production requests. |
 | `AUTH_SECRET` | Long random secret for session signing, OAuth state, and token encryption. |
-| `GOOGLE_CLIENT_ID` | Google OAuth client ID. |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID (server verification). |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret. |
-| `GOOGLE_REDIRECT_URL` | `https://stride-tdg.vercel.app/api/v1/auth/google/callback` |
+| `VITE_GOOGLE_CLIENT_ID` | Public client ID embedded in the web build for the GIS popup. |
+| `GOOGLE_REDIRECT_URL` | Only for the Go/self-host redirect fallback; not used by the deployed web flow. |
 | `BLOB_READ_WRITE_TOKEN` | Created/connected with the Vercel Blob store. |
 
 ### Deployment procedure
@@ -715,7 +725,7 @@ The deployment must not upload local `.env` files or the Go API secrets. The wor
 
 ### Service worker
 
-- Cache version: `stride-v10`.
+- Cache version: `stride-v11`.
 - Pre-caches the app shell and core assets.
 - Uses network-first/stale-while-revalidate behavior where appropriate.
 - Bypasses `/api/*` so account/snapshot traffic is never served from cache.
@@ -733,7 +743,8 @@ The deployment must not upload local `.env` files or the Go API secrets. The wor
 
 ## 15. Changes made in the latest workstream
 
-The code baseline is commit `613b2d4`. The workstream delivered:
+The server-accounts workstream landed at `613b2d4`; the overview landed at `83fba7d`; the GIS auth
+fix is the current change. Delivered:
 
 ### Server-backed accounts and cross-device sync
 
@@ -754,13 +765,27 @@ The code baseline is commit `613b2d4`. The workstream delivered:
 - Updated login/signup/auth/legal/landing/download/Drive copy for Stride Cloud.
 - Updated README, `.env.example`, architecture, environment, and offline docs.
 
+### Google Identity Services auth fix
+
+- Added `POST /api/v1/auth/google/token` to verify a GIS access token, upsert/link the account, store
+  the encrypted Drive grant, and set the session cookie.
+- Exposed the public Google client ID from `/api/v1/config` and added `VITE_GOOGLE_CLIENT_ID` to the
+  Vercel Production, Preview, and Development environments.
+- Replaced the web app’s Google redirect calls with a GIS popup in the login/signup button, Settings,
+  and Drive import.
+- Removed the health/config preflight that caused the “The request timed out” toast before Google
+  opened.
+- Kept the Go API redirect routes as a fallback for self-hosting and refresh-token support.
+- Updated Google setup/environment docs for JavaScript origins and the short-lived popup token.
+- Bumped the service-worker cache to `stride-v11` so clients pick up the new auth code.
+
 ### Asset and perceived-load improvements
 
 - Moved fonts to `public/fonts`.
 - Preloaded fonts in `index.html`.
 - Inlined the logo and default avatar as SVG.
 - Added image dimensions.
-- Bumped the service-worker cache to `stride-v10`.
+- Bumped the service-worker cache to `stride-v10`, then `stride-v11` for the GIS auth fix.
 - Ensured `/api/*` bypasses the service-worker cache.
 
 ### Verification and deployment
@@ -770,7 +795,8 @@ The code baseline is commit `613b2d4`. The workstream delivered:
 - Large snapshot upload/download tested, including gzip behavior.
 - Cross-device flow tested locally with a mock API: sign up → onboard → save a course → clear
   IndexedDB/localStorage/cookies → sign in → profile/university/courses restored.
-- Latest production deployment is `READY` and aliased to `https://stride-tdg.vercel.app`.
+- Latest production deployment is `dpl_GUeffEM3KB4Zfs53swhp6T7RxEN4`, `READY`, and aliased to
+  `https://stride-tdg.vercel.app`.
 
 ---
 
@@ -804,10 +830,12 @@ curl -4 $RESOLVE --max-time 30 -sS "$BASE/sw.js"
 Verified:
 
 - `/api/healthz` → 200 `{ status: "ok", version: "0.3.0" }`
-- `/api/v1/config` → 200 with `accounts: true`, Google configured, redirect URI
+- `/api/v1/config` → 200 with `accounts: true`, Google configured, public `clientId`
 - `/` → 200
-- `/sw.js` → cache version `stride-v10`
-- Google start → 302 to Google’s consent URL
+- `/sw.js` → cache version `stride-v11`
+- The production JS chunk contains the public `VITE_GOOGLE_CLIENT_ID`
+- `POST /api/v1/auth/google/token` with no token → 400; with an invalid token → 502
+- Google redirect start still returns 302 for the Go/self-host fallback
 - Register/login/me/logout and wrong-password/unknown-email paths
 - Snapshot meta/get/put, gzip upload, and a 10 MB gzip download
 - Callback error redirects
@@ -825,8 +853,10 @@ The local verification used a mock API to avoid depending on production OAuth:
 
 ### What is not yet tested
 
-- A full production Google OAuth round trip. This requires the redirect URI allowlist entry and a
-  normal browser environment.
+- A full production Google GIS round trip (popup → consent → `/api/v1/auth/google/token` → restore).
+  This requires a normal browser and the production origin in **Authorized JavaScript origins**.
+- A post-sign-in Drive import on production, including the one-hour access-token expiry/reconnect
+  path.
 - Real production cross-device restore from a second physical device.
 - Go tests (`go test ./...`) because the installed Go toolchain is older than `go.mod` requires.
 - Automated end-to-end browser tests (Playwright/Cypress) — none are set up yet.
@@ -837,7 +867,8 @@ The local verification used a mock API to avoid depending on production OAuth:
 
 | Issue | Impact | Suggested follow-up |
 | --- | --- | --- |
-| Google redirect URI not yet allowlisted | Production Google sign-in cannot complete | Add the exact callback URL in Google Cloud Console. |
+| GIS access token is short-lived | Drive import needs a reconnect after about an hour | Keep the Go redirect flow for refresh-token self-hosting, or add server-side incremental auth later. |
+| Google consent screen may still be in Testing | Non-test Google accounts cannot sign in | Add test users or publish/verify the OAuth app. |
 | Snapshot sync is last-write-wins | Concurrent edits on two devices can overwrite each other | Add per-entity sync or conflict-aware snapshots before enabling heavy multi-device editing. |
 | One account per browser | Switching students requires sign-out/clear local data | Add an explicit “switch account” flow with safe local-data handling. |
 | No account deletion API/UI | Privacy copy may promise more than the app delivers | Add server-side deletion and a Settings action. |
@@ -855,17 +886,20 @@ The local verification used a mock API to avoid depending on production OAuth:
 
 ## 18. Blockers and external actions
 
-### Must do before Google sign-in works in production
+### To verify Google sign-in in production
 
 1. Open the Google Cloud project that owns the OAuth client.
 2. Go to **APIs & Services → Credentials → OAuth 2.0 Client IDs**.
-3. Add this exact authorized redirect URI:
+3. Confirm this exact origin is under **Authorized JavaScript origins**:
 
    ```text
-   https://stride-tdg.vercel.app/api/v1/auth/google/callback
+   https://stride-tdg.vercel.app
    ```
 
-4. Save, wait for propagation, then test the full flow in a normal browser:
+   No redirect URI is required for the deployed GIS flow. The callback URI is only for the Go API /
+   self-host fallback.
+4. If the OAuth consent screen is in **Testing**, add the Google account as a test user.
+5. Test the full flow in a normal browser:
 
    ```text
    https://stride-tdg.vercel.app/login
@@ -900,7 +934,8 @@ The local verification used a mock API to avoid depending on production OAuth:
 
 ### Phase 1 — close the current workstream
 
-- [ ] Add the Google production redirect URI.
+- [ ] Confirm the production origin is an authorized JavaScript origin and the Google account is a
+      test user if the consent screen is in Testing.
 - [ ] Complete a real production Google sign-in and Drive import test.
 - [ ] Verify cross-device restore from a second physical device.
 - [ ] Add a short production runbook and rotate/confirm all secrets.
@@ -1017,8 +1052,8 @@ against the offline-first, grounded, calm constraints.
 5. Create a test account, complete onboarding, add a course, add a small text PDF, ask a question,
    take a quiz, then clear site data and sign in again to verify restore.
 6. Verify the service worker and offline reload in a normal browser.
-7. Review the Google OAuth setup in [`GOOGLE_DRIVE_SETUP.md`](./GOOGLE_DRIVE_SETUP.md) and add the
-   production callback URI.
+7. Review the Google OAuth setup in [`GOOGLE_DRIVE_SETUP.md`](./GOOGLE_DRIVE_SETUP.md) and confirm
+   the production origin is under **Authorized JavaScript origins**.
 8. Read the env/secret checklist in [`API_KEYS_AND_ENV.md`](./API_KEYS_AND_ENV.md).
 9. Before changing schema, add a new Dexie version and think through snapshot import compatibility.
 10. Before changing auth/sync, test both “same device with dirty local changes” and “new device with

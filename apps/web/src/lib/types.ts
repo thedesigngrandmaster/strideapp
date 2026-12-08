@@ -350,7 +350,8 @@ export interface ServerConfig {
   accounts: boolean;
   googleDrive: {
     configured: boolean;
-    redirectUri: string;
+    clientId?: string;
+    redirectUri?: string;
   };
   youtube?: {
     configured: boolean;

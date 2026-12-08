@@ -114,7 +114,7 @@ export function LibraryClient() {
       toast.error("Google Drive connection failed", {
         description:
           searchParams.get("message") ??
-          "Check the OAuth client, redirect URI, and Drive API settings.",
+          "Check the Google client and Drive API settings.",
       });
     }
     void backend.refresh();

@@ -152,6 +152,71 @@ async function handleLogin(req, res) {
   sendJson(res, 200, { ok: true, user: publicUser(account) });
 }
 
+/**
+ * Finishes a Google Identity Services popup flow. The browser receives a
+ * short-lived access token from Google; this endpoint verifies it with
+ * userinfo, creates/links the account, and stores the encrypted Drive grant.
+ * It avoids the OAuth redirect URI, which is not available on every host.
+ */
+async function handleGoogleToken(req, res) {
+  if (!googleConfigured()) {
+    throw new HttpError(
+      503,
+      "Google sign-in is not configured on Stride Cloud yet.",
+      "google_not_configured",
+    );
+  }
+
+  const body = await readJson(req, 200_000);
+  const accessToken = String(body.access_token || "").trim();
+  if (!accessToken) {
+    throw new HttpError(400, "Google did not return an access token.", "google_token");
+  }
+
+  let info;
+  try {
+    info = await googleUserInfo(accessToken);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, "Could not verify the Google account.", "google_userinfo");
+  }
+
+  const mode = body.mode === "connect" ? "connect" : "signin";
+  let account;
+  if (mode === "connect") {
+    const current = requireAccount(await currentAccount(req));
+    account = await saveAccount({
+      ...current,
+      googleSub: info.subject || current.googleSub,
+      picture: info.picture || current.picture,
+      provider: current.passwordHash ? "password+google" : "google",
+    });
+  } else {
+    account = await upsertGoogleAccount(info);
+  }
+
+  const scope = String(body.scope || "");
+  if (scope.includes("drive.readonly")) {
+    const requested = Number(body.expires_in);
+    const expiresIn =
+      Number.isFinite(requested) && requested > 0 ? Math.min(requested, 86_400) : 3600;
+    account = await saveDriveToken(account, {
+      accessToken,
+      refreshToken: "",
+      expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
+      scope,
+      tokenType: String(body.token_type || "Bearer"),
+    });
+  }
+
+  setSession(res, req, account);
+  sendJson(res, 200, {
+    ok: true,
+    user: publicUser(account),
+    driveConnected: driveConnected(account),
+  });
+}
+
 async function handleGoogleStart(req, res, url) {
   if (!googleConfigured()) {
     throw new HttpError(
@@ -288,6 +353,7 @@ async function route(req, res) {
       accounts: true,
       googleDrive: {
         configured: googleConfigured(),
+        clientId: String(process.env.GOOGLE_CLIENT_ID || ""),
         redirectUri: googleRedirectUri(req),
       },
       maxDriveBytes: 4_000_000,
@@ -327,6 +393,12 @@ async function route(req, res) {
     if (method !== "POST") return methodNotAllowed(res, ["POST"]);
     clearCookie(res, req, SESSION_COOKIE);
     sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  if (path === "v1/auth/google/token") {
+    if (method !== "POST") return methodNotAllowed(res, ["POST"]);
+    await handleGoogleToken(req, res);
     return;
   }
 

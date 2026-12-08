@@ -77,7 +77,12 @@ import {
 import { clearStudyData } from "@/lib/db/seed";
 import { flushOutbox } from "@/lib/sync/engine";
 import { ACADEMIC_LEVELS, META_LAST_SYNC } from "@/lib/constants";
-import { clearSession, isEmail } from "@/lib/auth";
+import { clearSession, isEmail, signInWithCloud } from "@/lib/auth";
+import {
+  connectGoogleIdentity,
+  isGoogleDriveConfigured,
+  prepareGoogleDrive,
+} from "@/lib/drive/google-drive";
 import { todayKey } from "@/lib/date";
 import { useBackend } from "@/lib/hooks/use-backend";
 import { useInstallPrompt } from "@/lib/hooks/use-install-prompt";
@@ -158,6 +163,7 @@ export function SettingsClient() {
   const [cloudPassword, setCloudPassword] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [snapshotMeta, setSnapshotMeta] = useState<CloudSnapshotMeta | null>(null);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -208,6 +214,7 @@ export function SettingsClient() {
     setPermission(notificationPermission());
     void getStorageEstimate().then(setStorage);
     void getMeta(META_LAST_SYNC).then(setLastSync);
+    if (isGoogleDriveConfigured()) void prepareGoogleDrive().catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -240,8 +247,7 @@ export function SettingsClient() {
     } else if (status === "error") {
       toast.error("Google connection failed", {
         description:
-          params.get("message") ??
-          "Check the OAuth client, redirect URI, and Google Drive API.",
+          params.get("message") ?? "Check the Google client and Drive API settings.",
       });
     }
     window.history.replaceState({}, "", "/settings");
@@ -425,7 +431,7 @@ export function SettingsClient() {
     }
   };
 
-  const startGoogle = () => {
+  const startGoogle = async () => {
     const base = apiBase(form.backendUrl);
     if (!backend.reachable) {
       toast("The Stride API is offline", {
@@ -433,17 +439,53 @@ export function SettingsClient() {
       });
       return;
     }
-    if (backend.config && !backend.config.googleDrive.configured) {
+    if (!isGoogleDriveConfigured()) {
       toast("Google sign-in is not configured", {
         description:
-          "Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URL on the API.",
+          "This build is missing VITE_GOOGLE_CLIENT_ID. Add it to the deployment and rebuild.",
       });
       return;
     }
-    const target = `${window.location.origin}/settings`;
-    window.location.href = `${base}/v1/auth/google/start?redirect=${encodeURIComponent(
-      target,
-    )}`;
+    if (backend.config && !backend.config.googleDrive.configured) {
+      toast("Google sign-in is not configured", {
+        description: "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the API.",
+      });
+      return;
+    }
+
+    setGoogleBusy(true);
+    try {
+      const token = await connectGoogleIdentity();
+      const connectMode = Boolean(profile?.cloudAccount && backend.signedIn);
+      const status = await api.googleToken(base, {
+        access_token: token.accessToken,
+        expires_in: token.expiresIn,
+        scope: token.scope,
+        token_type: "Bearer",
+        mode: connectMode ? "connect" : "signin",
+      });
+      if (!status.user?.email) {
+        throw new Error("Stride Cloud did not return the Google account.");
+      }
+      await signInWithCloud({
+        email: status.user.email,
+        name: status.user.name,
+        backendUrl: base,
+      });
+      await backend.refresh();
+      toast("Google connected", {
+        description: connectMode
+          ? "Read-only Drive access is ready on this account."
+          : "Your Stride Cloud account is signed in on this device.",
+      });
+    } catch (error) {
+      toast("Google sign-in failed", {
+        description:
+          error instanceof Error ? error.message : "Check your connection and try again.",
+      });
+    } finally {
+      setGoogleBusy(false);
+    }
   };
 
   const submitCloud = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1053,17 +1095,22 @@ export function SettingsClient() {
                     <Button
                       className="mt-3 w-full sm:w-auto"
                       onClick={startGoogle}
-                      disabled={Boolean(
-                        backend.config && !backend.config.googleDrive.configured,
-                      )}
+                      disabled={
+                        googleBusy ||
+                        Boolean(backend.config && !backend.config.googleDrive.configured)
+                      }
                     >
-                      <Cloud className="size-4" />
-                      Continue with Google
+                      {googleBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Cloud className="size-4" />
+                      )}
+                      {googleBusy ? "Opening Google…" : "Continue with Google"}
                     </Button>
                     {backend.config && !backend.config.googleDrive.configured && (
                       <p className="mt-2 text-[10px] leading-relaxed text-[#6b5312]">
-                        Google OAuth is not configured on this API yet. Add GOOGLE_CLIENT_ID,
-                        GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URL.
+                        Google is not configured on this API yet. Add GOOGLE_CLIENT_ID and
+                        GOOGLE_CLIENT_SECRET.
                       </p>
                     )}
                   </div>
@@ -1395,9 +1442,18 @@ export function SettingsClient() {
                     onChange={(event) => update("driveFolderId", event.target.value)}
                     placeholder="https://drive.google.com/drive/folders/…"
                   />
-                  <Button variant="outline" onClick={startGoogle} className="shrink-0">
-                    <KeyRound className="size-4" />
-                    Connect
+                  <Button
+                    variant="outline"
+                    onClick={startGoogle}
+                    className="shrink-0"
+                    disabled={googleBusy}
+                  >
+                    {googleBusy ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <KeyRound className="size-4" />
+                    )}
+                    {googleBusy ? "Opening…" : "Connect"}
                   </Button>
                 </div>
               </Field>

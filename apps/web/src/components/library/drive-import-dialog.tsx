@@ -30,9 +30,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { api, ApiError } from "@/lib/api/client";
+import { signInWithCloud } from "@/lib/auth";
 import {
   clearDriveConnection,
   connectGoogleDrive,
+  connectGoogleIdentity,
   driveFileLabel,
   driveFolderUrl,
   downloadDriveFile,
@@ -40,6 +42,7 @@ import {
   isGoogleDriveConfigured,
   isSupportedDriveFile,
   parseGoogleDriveLink,
+  prepareGoogleDrive,
   resolveDriveInput,
   type DriveFile,
 } from "@/lib/drive/google-drive";
@@ -108,6 +111,12 @@ export function DriveImportDialog({
       setBrowserToken(getStoredDriveToken());
     }
   }, [open, lastFolderId, mode, browserToken]);
+
+  useEffect(() => {
+    if (open && isGoogleDriveConfigured()) {
+      void prepareGoogleDrive().catch(() => {});
+    }
+  }, [open]);
 
   const supportedFiles = useMemo(
     () => files.filter(isSupportedDriveFile),
@@ -186,12 +195,37 @@ export function DriveImportDialog({
   const connect = async () => {
     setError(null);
     if (mode === "backend") {
-      const target = new URL(`${window.location.origin}/library`);
-      target.searchParams.set("drive", "connected");
-      target.searchParams.set("driveImport", "1");
-      window.location.href = `${backend.base}/v1/auth/google/start?redirect=${encodeURIComponent(
-        target.toString(),
-      )}`;
+      setConnecting(true);
+      try {
+        const token = await connectGoogleIdentity();
+        const status = await api.googleToken(backend.base, {
+          access_token: token.accessToken,
+          expires_in: token.expiresIn,
+          scope: token.scope,
+          token_type: "Bearer",
+          mode: backend.signedIn ? "connect" : "signin",
+        });
+        if (!status.user?.email) {
+          throw new Error("Stride Cloud did not return the Google account.");
+        }
+        await signInWithCloud({
+          email: status.user.email,
+          name: status.user.name,
+          backendUrl: backend.base,
+        });
+        await backend.refresh();
+        toast("Google Drive connected", {
+          description: "Read-only access is ready for this Stride Cloud account.",
+        });
+      } catch (connectError) {
+        setError(
+          connectError instanceof Error
+            ? connectError.message
+            : "Google Drive permission was not granted.",
+        );
+      } finally {
+        setConnecting(false);
+      }
       return;
     }
     if (mode === "browser") {

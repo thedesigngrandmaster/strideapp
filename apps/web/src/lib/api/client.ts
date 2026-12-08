@@ -230,6 +230,24 @@ export const api = {
     }, 20_000);
   },
 
+  googleToken(
+    base: string | undefined,
+    payload: {
+      access_token: string;
+      expires_in?: number;
+      scope?: string;
+      token_type?: string;
+      mode?: "signin" | "connect";
+    },
+  ): Promise<ServerStatus> {
+    return request(
+      apiBase(base),
+      "/v1/auth/google/token",
+      { method: "POST", body: JSON.stringify(payload) },
+      30_000,
+    );
+  },
+
   async logout(base?: string): Promise<void> {
     await request(apiBase(base), "/v1/auth/logout", { method: "POST" }, 8_000);
   },

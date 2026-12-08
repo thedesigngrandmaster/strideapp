@@ -19,7 +19,7 @@ export default function CloudAuthPage() {
       if (params.get("drive") === "error") {
         setError(
           params.get("message") ||
-            "Google did not complete the sign-in. Check the OAuth client and redirect URI.",
+            "Google did not complete the sign-in. Check the Google client and Drive API settings.",
         );
         return;
       }

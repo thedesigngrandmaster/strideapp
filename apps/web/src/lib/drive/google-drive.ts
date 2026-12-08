@@ -2,6 +2,7 @@ import { MAX_LINK_BYTES } from "@/lib/documents/extract";
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+const IDENTITY_SCOPE = "openid email profile";
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const TOKEN_KEY = "stride.google-drive.token";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -81,6 +82,7 @@ export interface DriveFile {
 export interface DriveToken {
   accessToken: string;
   expiresAt: number;
+  expiresIn: number;
   scope?: string;
   account?: string;
 }
@@ -213,14 +215,20 @@ export function clearDriveConnection(): void {
   window.sessionStorage.removeItem(TOKEN_KEY);
 }
 
-export async function connectGoogleDrive(): Promise<DriveToken> {
+async function requestGoogleToken(
+  scope: string,
+  prompt: string,
+  purpose: string,
+): Promise<DriveToken> {
   if (!isGoogleDriveConfigured()) {
     throw new GoogleDriveError(
-      "Google Drive is not configured for this build. Add VITE_GOOGLE_CLIENT_ID and redeploy.",
+      "Google is not configured for this build. Add VITE_GOOGLE_CLIENT_ID and redeploy.",
     );
   }
 
-  await prepareGoogleDrive();
+  if (!window.google?.accounts?.oauth2) {
+    await prepareGoogleDrive();
+  }
   const oauth2 = window.google?.accounts?.oauth2;
   if (!oauth2) {
     throw new GoogleDriveError("Google sign-in is unavailable in this browser.");
@@ -241,25 +249,24 @@ export async function connectGoogleDrive(): Promise<DriveToken> {
       reject(
         error instanceof Error
           ? error
-          : new GoogleDriveError("Google Drive permission was not granted."),
+          : new GoogleDriveError(`${purpose} was not granted.`),
       );
     };
     const timeout = window.setTimeout(
-      () => fail(new GoogleDriveError("Google Drive permission timed out. Try again.")),
+      () => fail(new GoogleDriveError(`${purpose} timed out. Try again.`)),
       90_000,
     );
 
     try {
       const client = oauth2.initTokenClient({
         client_id: GOOGLE_DRIVE_CLIENT_ID,
-        scope: DRIVE_SCOPE,
+        scope,
         ux_mode: "popup",
         callback: (result) => {
           if (result.error || !result.access_token) {
             fail(
               new GoogleDriveError(
-                result.error_description ||
-                  "Google Drive permission was not granted.",
+                result.error_description || `${purpose} was not granted.`,
               ),
             );
             return;
@@ -268,7 +275,7 @@ export async function connectGoogleDrive(): Promise<DriveToken> {
         },
         error_callback: (error) => fail(error),
       });
-      client.requestAccessToken({ prompt: "consent" });
+      client.requestAccessToken({ prompt });
     } catch (error) {
       fail(error);
     }
@@ -279,9 +286,11 @@ export async function connectGoogleDrive(): Promise<DriveToken> {
   }
 
   const expiresIn = Number(response.expires_in ?? 3600);
+  const safeExpiresIn = Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600;
   const token: DriveToken = {
     accessToken: response.access_token,
-    expiresAt: Date.now() + (Number.isFinite(expiresIn) ? expiresIn : 3600) * 1000,
+    expiresAt: Date.now() + safeExpiresIn * 1000,
+    expiresIn: safeExpiresIn,
     scope: response.scope,
   };
 
@@ -293,6 +302,22 @@ export async function connectGoogleDrive(): Promise<DriveToken> {
 
   storeDriveToken(token);
   return token;
+}
+
+export function connectGoogleDrive(): Promise<DriveToken> {
+  return requestGoogleToken(DRIVE_SCOPE, "consent", "Google Drive permission");
+}
+
+/**
+ * Starts a popup Google sign-in that also grants read-only Drive access.
+ * The returned token is exchanged for a Stride Cloud session by the API.
+ */
+export function connectGoogleIdentity(): Promise<DriveToken> {
+  return requestGoogleToken(
+    `${IDENTITY_SCOPE} ${DRIVE_SCOPE}`,
+    "select_account consent",
+    "Google sign-in permission",
+  );
 }
 
 export function driveFolderUrl(folderId: string): string {
