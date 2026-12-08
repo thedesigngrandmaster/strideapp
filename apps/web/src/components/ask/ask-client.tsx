@@ -1212,7 +1212,10 @@ function VideoRecommendations({ videos }: { videos: VideoRecommendation[] }) {
               <img
                 src={video.thumbnail}
                 alt=""
+                width={96}
+                height={56}
                 loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="h-14 w-24 shrink-0 rounded-lg object-cover"
               />

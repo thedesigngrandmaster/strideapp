@@ -28,7 +28,7 @@ export default function PrivacyPage() {
     <LegalPage
       eyebrow="Privacy policy"
       title="Your study data, explained plainly."
-      summary="StrideApp is local-first by default. This policy explains what stays in your browser, what is sent when you enable cloud features, and the choices you have."
+      summary="StrideApp keeps an offline copy in your browser and syncs your account through Stride Cloud. This policy explains what is stored where and the choices you have."
       updated="December 7, 2026"
       icon={ShieldCheck}
       toc={sections}
@@ -39,10 +39,11 @@ export default function PrivacyPage() {
           The short version
         </p>
         <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-          Your library, answers, quizzes, and progress stay in this browser unless you choose a
-          cloud feature. Drive access is read-only. Local OCR and local answers do not need a
-          provider. If you enable cloud AI, Drive indexing, or n8n, the data needed for that feature
-          is processed by the relevant service. You can export or clear local data from Settings.
+          Your library, answers, quizzes, and progress are cached in this browser and sync through
+          Stride Cloud when you sign in. Drive access is read-only. Local OCR and local answers do
+          not need a provider. If you enable cloud AI, Drive indexing, or n8n, the data needed for
+          that feature is processed by the relevant service. You can export or clear local data
+          from Settings.
         </p>
       </div>
 
@@ -56,8 +57,8 @@ export default function PrivacyPage() {
           <p>
             StrideApp has two broad modes. In <strong className="text-foreground">local mode</strong>,
             your study data stays in IndexedDB in your browser. In{" "}
-            <strong className="text-foreground">cloud mode</strong>, optional features use the Go
-            API and third-party services so your account and library can work across devices.
+            <strong className="text-foreground">cloud mode</strong>, Stride Cloud and third-party
+            services keep your account and library in sync across devices.
           </p>
           <p>
             This build does not include advertising trackers, and the project does not sell personal
@@ -66,19 +67,19 @@ export default function PrivacyPage() {
         </LegalSection>
 
         <LegalSection id="local-data" title="2. Data stored on your device">
-          <p>When you use StrideApp locally, the browser stores the following in IndexedDB:</p>
+          <p>The browser stores an offline copy of the following in IndexedDB:</p>
           <LegalList
             items={[
               "Profile details you provide, such as your name, university, level, faculty, department, course of study, email addresses, and study preferences.",
-              "A salted password hash for a local account, plus your courses and timetable.",
+              "A salted password hash for offline sign-in to your cached account, plus your courses and timetable.",
               "Document metadata, extracted text chunks, page numbers, and headings for your indexed material.",
               "Answers, citations, quizzes, questions, attempts, topic mastery, study paths, XP, streaks, and agent memory.",
               "Temporary chat attachments, reading sessions, sync outbox items, and app settings.",
             ]}
           />
           <p>
-            The browser also stores a small sign-in flag in localStorage so the app knows you are
-            signed in on this device. If you use the optional browser-only Drive fallback, the
+            The browser also stores a small sign-in flag in localStorage so the app knows you have
+            an offline copy on this device. If you use the optional browser-only Drive fallback, the
             short-lived Google access token is kept in sessionStorage and is cleared when the tab or
             session ends.
           </p>
@@ -91,8 +92,8 @@ export default function PrivacyPage() {
 
         <LegalSection id="cloud-account" title="3. Optional cloud account">
           <p>
-            If you create a Stride Cloud account or connect Google, the Go API stores account and
-            service data needed to provide cloud features. This can include:
+            If you create a Stride Cloud account or connect Google, the Stride Cloud API stores account
+            and service data needed to provide cloud features. This can include:
           </p>
           <LegalList
             items={[
@@ -109,8 +110,8 @@ export default function PrivacyPage() {
             sign out at any time, which clears the session cookie.
           </p>
           <p>
-            Cloud features are optional. If the API is not configured or you do not sign in, the
-            local study experience continues to work.
+            After you have signed in once, the offline study experience continues to work without a
+            network connection. Server sync resumes when you reconnect.
           </p>
         </LegalSection>
 
@@ -176,7 +177,7 @@ export default function PrivacyPage() {
           </p>
           <p>
             Depending on the workflow, n8n may process study data such as a user identifier,
-            timetable, weak topics, question context, or retrieved passages. The Go API keeps the
+            timetable, weak topics, question context, or retrieved passages. The Stride Cloud API keeps the
             durable job and sync records. If you enable YouTube recommendations, the search query may
             be sent to the YouTube API. If you enable email notifications, the relevant address and
             message content are sent to the email provider.
@@ -188,7 +189,7 @@ export default function PrivacyPage() {
           <LegalList
             items={[
               "stride_session (cookie): essential sign-in cookie for cloud accounts. HttpOnly, SameSite-protected, and Secure when the API is served over HTTPS. It expires after the session lifetime configured by the operator, currently up to 30 days.",
-              "strideapp.session.v1 (localStorage): a local sign-in flag so a browser-local account stays signed in on this device.",
+              "strideapp.session.v1 (localStorage): a local sign-in flag for the offline copy of your account on this device.",
               "stride-install-dismissed (localStorage): remembers whether you dismissed the install prompt.",
               "Notification preference keys (localStorage): remember which gentle reminders you have already shown.",
               "Drive access token (sessionStorage): used only by the optional browser-only Drive fallback and cleared when the session ends.",
@@ -202,7 +203,7 @@ export default function PrivacyPage() {
 
         <LegalSection id="logs" title="8. Server logs">
           <p>
-            If you use the Go API or a hosted instance, the server may record technical request
+            If you use Stride Cloud or a hosted instance, the server may record technical request
             information such as IP address, user agent, request path, status code, timing, and a
             request identifier. These logs are used for security, debugging, and reliability.
           </p>

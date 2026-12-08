@@ -25,7 +25,7 @@ export default function CloudAuthPage() {
       }
 
       const rawBase = params.get("api");
-      const base = rawBase && /^https?:\/\//i.test(rawBase) ? apiBase(rawBase) : apiBase();
+      const base = rawBase ? apiBase(rawBase) : apiBase();
 
       try {
         const me = await api.me(base);
@@ -75,8 +75,8 @@ export default function CloudAuthPage() {
         <div className="mt-5 space-y-3">
           <AuthError>{error}</AuthError>
           <AuthNote>
-            If this browser already has a local account with a different email, sign in
-            with that password first, then connect Google from Settings.
+            If this browser is already linked to a different account, sign in with that
+            password first, then connect Google from Settings.
           </AuthNote>
           <Button asChild className="w-full">
             <Link href="/login/">

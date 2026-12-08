@@ -1,8 +1,10 @@
 export const APP_NAME = "StrideApp";
 export const APP_TAGLINE = "Your notes. Your pace. Your stride.";
 
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
 export const API_URL =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
+  (configuredApiUrl && configuredApiUrl.replace(/\/$/, "")) ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:8080");
 
 export const DB_NAME = "strideapp";
 export const SEED_VERSION = "3";

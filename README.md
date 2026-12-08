@@ -4,13 +4,13 @@
 
 StrideApp connects to Google Drive, indexes the text of your PDFs and notes without keeping the
 originals on your device, and turns them into grounded answers, adaptive quizzes, and a daily
-learning path. Everything you generate — answers, quizzes, paths, XP, streaks — is stored locally
-first and works offline.
+learning path. IndexedDB is the offline cache and local working copy. Stride Cloud accounts keep
+your library, answers, quizzes, courses, and progress in sync across devices.
 
-> Personal MVP status. The web app runs entirely from local data (IndexedDB); no polling or answer
-> generation depends on a remote model. The Go API adds accounts, encrypted Google Drive access,
-> cross-device snapshots, retrieval, and n8n orchestration. n8n handles schedules and external
-> services, but Go + IndexedDB remain the source of truth.
+> Personal MVP status. The deployed web app uses server-backed Stride Cloud accounts on Vercel
+> Functions with private Vercel Blob storage. After the first sign-in the study loop keeps working
+> from IndexedDB when offline. The optional Go API remains for local development, self-hosting,
+> Drive ingestion, retrieval, and n8n orchestration.
 
 ---
 
@@ -20,7 +20,8 @@ first and works offline.
 StrideApp/
 ├── apps/
 │   ├── web/                 # React 19 + Vite PWA (TypeScript, Tailwind, shadcn/ui)
-│   └── api/                 # Go API (Drive, ingestion, retrieval, grounded QA, jobs)
+│   │   └── api/             # Vercel Functions: accounts, snapshots, Drive proxy
+│   └── api/                 # Optional Go API (local/self-hosted ingestion, QA, jobs)
 ├── infra/n8n/               # Workflow templates and import notes
 ├── docs/
 │   ├── DESIGN_SYSTEM.md     # Colors, type, components, motion
@@ -37,16 +38,22 @@ StrideApp/
 
 ## Quick start
 
-### 1. Web app (works on its own)
+### 1. Web app + a Stride API
 
 ```bash
 cd apps/web
+cp .env.example .env   # points VITE_API_URL at localhost:8080 by default
 pnpm install
 pnpm dev               # http://localhost:3000
 ```
 
-First launch asks for your courses; you can add a course with code, title, type, credit units, and
-primary materials. Upload files, import a Drive folder, or paste a link. Use the app fully offline.
+The web app needs a Stride Cloud API for sign-up and cross-device restore. For local development,
+run the optional Go API below. To use the deployed same-origin API instead, set
+`VITE_API_URL=/api` and serve the app from the deployment domain.
+
+First launch asks you to create a Stride Cloud account, then collects your courses. You can add a
+course with code, title, type, credit units, and primary materials. Upload files, import a Drive
+folder, or paste a link. After the first sign-in, the app keeps working offline from IndexedDB.
 Reset or export your data from **Settings → Data & storage**.
 
 ```bash
@@ -54,7 +61,7 @@ pnpm build             # static production build to apps/web/dist
 pnpm preview           # serve the production build locally
 ```
 
-### 2. Go API (optional for Drive + server indexing)
+### 2. Local Go API (optional)
 
 ```bash
 cd apps/api
@@ -79,7 +86,24 @@ To use Google Drive, create an OAuth client in Google Cloud Console with the red
 `http://localhost:8080/v1/auth/google/callback`, enable the Drive API, and fill
 `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `.env`.
 
-### 3. Single-origin production
+### 3. Deployed Stride Cloud on Vercel
+
+The production deployment runs the static Vite app and the serverless API from `apps/web`. Accounts
+and snapshots are private Vercel Blob objects, and sessions use signed HttpOnly cookies.
+
+Set these Vercel environment variables for **Production**:
+
+- `VITE_API_URL=/api` — same-origin API requests.
+- `AUTH_SECRET` — a long random string used to sign sessions and OAuth state.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` — the Google OAuth client.
+- `GOOGLE_REDIRECT_URL=https://<your-domain>/api/v1/auth/google/callback`.
+- `BLOB_READ_WRITE_TOKEN` — created when the Vercel Blob store is connected.
+
+Add that exact redirect URI to the Google Cloud OAuth client. Deploy only `apps/web` (or stage that
+directory before deploying) so local `.env` files and the Go API secrets are never uploaded.
+`apps/web/vercel.json` routes `/api/*` to `apps/web/api/index.js` and falls back to the SPA.
+
+### 4. Self-hosted single-origin
 
 ```bash
 make build
@@ -88,8 +112,8 @@ WEB_DIST=../web/dist go run ./cmd/stride-api
 # open http://localhost:8080
 ```
 
-The API serves the built PWA when `WEB_DIST` points at `apps/web/dist`. This also makes the
-session cookie first-party and simplifies deployment.
+The Go API serves the built PWA when `WEB_DIST` points at `apps/web/dist`. This also makes the
+session cookie first-party and simplifies self-hosting.
 
 ## What works in the MVP
 
@@ -98,23 +122,29 @@ session cookie first-party and simplifies deployment.
 - **Adaptive path** — mastery per topic, weak-area ordering, spaced review dates, and a daily plan.
 - **Quizzes** — immediate feedback, explanations, citations, XP, mastery updates, and attempt history.
 - **Gamification** — XP levels, daily goal ring, streak with freezes, weekly activity, achievements.
-- **Offline-first** — IndexedDB as the source of truth, service worker app-shell cache, background
-  outbox for mutations, and persistent-storage requests.
+- **Stride Cloud accounts** — server-backed accounts with signed HttpOnly sessions, encrypted Google
+  Drive tokens, and automatic private snapshot backups.
+- **Offline-first** — IndexedDB as the offline cache and local working copy, service worker app-shell
+  cache, background outbox for mutations, and persistent-storage requests.
 - **Local OCR** — photos and hand-drawn sketches are transcribed with tesseract.js, then shown in
   an editable draft before they become a question or attachment.
 - **Drive without bulk downloads** — the Go worker streams each file to a temp file, extracts text,
   stores only chunks, and deletes the original. Google Docs are exported as text.
 - **Plain-language legal pages** — public `/terms` and `/privacy` pages cover accounts, content,
   AI limits, Drive, local storage, cloud processing, and deletion choices.
-- **Move to another device** — sign in to the same Stride Cloud account, choose **Back up now** on
-  the first device, then **Restore on this device** on the second. This is a manual snapshot, not
-  live sync; local-only accounts remain tied to one browser.
+- **Move to another device** — sign in with the same Stride Cloud account on a laptop, tablet, or
+  phone. The latest snapshot restores automatically after sign-in, and local changes back up
+  automatically. Manual backup and restore controls remain available in Settings.
 - **Reading comfort** — **Settings → Appearance** switches between the default off-white palette
   and a soft charcoal “not-so-dark” mode. Both themes target WCAG AA contrast or better, and the
   existing fonts and brand colors stay the same.
 
 ## Known MVP limits
 
+- Cross-device sync is snapshot-based, not real-time collaboration. The newest snapshot wins if two
+  devices edit at the same time.
+- A network connection is needed for the first sign-in and to create an account. Offline study
+  continues from IndexedDB after that.
 - Scanned PDFs are not OCR'd automatically yet; text-layer PDFs, images, and sketches work.
 - Web notifications are reliable while the PWA is open or installed; scheduled push needs a push
   service (designed for, not enabled).

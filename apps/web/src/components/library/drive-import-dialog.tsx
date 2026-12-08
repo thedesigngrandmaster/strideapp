@@ -333,7 +333,7 @@ export function DriveImportDialog({
             <div className="flex items-start gap-2 rounded-2xl border border-[#e8d9a8] bg-butter/40 p-4 text-[11.5px] leading-relaxed text-[#6b5312]">
               <Info className="mt-0.5 size-4 shrink-0" />
               <span>
-                Google Drive is not configured on this build. The Go API needs{" "}
+                Google Drive is not configured on this build. Stride Cloud needs{" "}
                 <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>, or the
                 web app needs <code>VITE_GOOGLE_CLIENT_ID</code> for the browser fallback.
                 Until then, use a public Drive link from <strong>Add source → Paste link</strong>.
@@ -356,7 +356,7 @@ export function DriveImportDialog({
                   ? backend.signedIn
                     ? "This adds read-only Drive access to the Stride Cloud account already signed in on this device."
                     : "This creates your Stride Cloud account if needed, signs you in, and connects Drive. The same account works on Android, iPhone, macOS, Linux, or any browser."
-                  : "The browser fallback keeps a short-lived Drive token in this tab only. Add the Go API for cross-device accounts."}
+                  : "The browser fallback keeps a short-lived Drive token in this tab only. Sign in to Stride Cloud for cross-device accounts."}
               </p>
               <Button className="mt-4" onClick={() => void connect()} disabled={connecting}>
                 {connecting ? (

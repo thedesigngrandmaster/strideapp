@@ -196,8 +196,8 @@ export default function WelcomeCoursesPage() {
       )}
 
       <AuthNote>
-        These stay on this device. StrideApp uses them to frame your study context, not to connect
-        to a school portal.
+        These are saved to your Stride Cloud account and cached on this device. StrideApp uses them
+        to frame your study context, not to connect to a school portal.
       </AuthNote>
 
       <div className="mt-5 flex flex-col gap-2">

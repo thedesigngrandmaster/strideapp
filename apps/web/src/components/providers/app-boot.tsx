@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ensureSeed } from "@/lib/db/seed";
 import { getProfile, requestPersistentStorage, updateProfile } from "@/lib/db/repositories";
+import { backupCloudNow } from "@/lib/sync/cloud";
 import { flushOutbox } from "@/lib/sync/engine";
 import { startReminderLoop } from "@/lib/notifications";
 
@@ -43,11 +44,13 @@ export function AppBoot({ children }: { children: React.ReactNode }) {
       const profile = await getProfile();
       if (!profile) return;
       await flushOutbox(profile);
+      await backupCloudNow(profile);
     };
 
     const onOnline = () => void run();
     const onVisible = () => {
-      if (document.visibilityState === "visible") void run();
+      // Also try a final cloud snapshot when the tab is hidden or closed.
+      void run();
     };
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "FLUSH_OUTBOX") void run();

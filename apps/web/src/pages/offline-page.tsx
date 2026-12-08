@@ -17,7 +17,7 @@ export default function OfflinePage() {
         <h1 className="mt-5 text-[34px] leading-tight">You are offline.</h1>
         <p className="reading mx-auto mt-3 text-[13.5px] leading-relaxed text-muted-foreground">
           The page you asked for has not been cached yet. Your saved library, quizzes, answers, and
-          progress are still on this device and work without a connection.
+          progress are still cached on this device and work without a connection.
         </p>
         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
           <Button onClick={() => window.location.reload()}>

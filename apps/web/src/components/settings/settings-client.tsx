@@ -65,7 +65,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError, apiBase } from "@/lib/api/client";
 import { avatarFileToDataUrl } from "@/lib/avatar";
-import { db } from "@/lib/db/database";
+import { clearCloudDirty, db } from "@/lib/db/database";
 import {
   exportAllData,
   getMeta,
@@ -308,7 +308,7 @@ export function SettingsClient() {
         driveFolderId: folderId || undefined,
       };
       await updateProfile(patch);
-      toast("Settings saved", { description: "Your preferences are stored on this device." });
+      toast("Settings saved", { description: "Your preferences are saved and will sync through Stride Cloud." });
     } catch (error) {
       toast("Could not save settings", {
         description: error instanceof Error ? error.message : "Try again in a moment.",
@@ -484,7 +484,7 @@ export function SettingsClient() {
       setCloudPassword("");
       await backend.refresh();
       toast(cloudMode === "signup" ? "Cloud account created" : "Signed in to Stride Cloud", {
-        description: "Back up this device, then restore the snapshot on another device.",
+        description: "This device will sync with your Stride Cloud library.",
       });
     } catch (error) {
       setCloudError(
@@ -502,15 +502,18 @@ export function SettingsClient() {
   const signOutCloud = async () => {
     try {
       await api.logout(backend.base);
-      await backend.refresh();
-      toast("Signed out of Stride Cloud", {
-        description: "Your local library is still on this device.",
-      });
     } catch (error) {
       toast("Could not sign out", {
         description: error instanceof Error ? error.message : "Try again.",
       });
+      return;
     }
+    await updateProfile({ cloudAccount: false, cloudUserId: undefined });
+    clearCloudDirty();
+    await backend.refresh();
+    toast("Signed out of Stride Cloud", {
+      description: "Your local library is still on this device.",
+    });
   };
 
   const backupNow = async () => {
@@ -640,7 +643,7 @@ export function SettingsClient() {
       <PageHeader
         eyebrow="Settings"
         title="Make StrideApp feel like yours."
-        description="Change your photo, reading comfort, reminders, backups, and connections. Everything starts on this device."
+        description="Change your photo, reading comfort, reminders, backups, and connections. Your account and progress sync through Stride Cloud, with an offline copy on this device."
         action={
           <Button onClick={() => void save()} disabled={saving} title="Save profile and study preferences">
             {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
@@ -662,7 +665,7 @@ export function SettingsClient() {
             </p>
           </div>
           <span className="rounded-full bg-primary-soft px-2.5 py-1 text-[10px] font-medium text-primary">
-            Saved on this device
+            Synced through Stride Cloud
           </span>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -685,7 +688,7 @@ export function SettingsClient() {
           ))}
         </div>
         <p className="mt-3 text-[10.5px] leading-relaxed text-muted-foreground">
-          Appearance and your photo save right away. Use <strong className="font-medium text-foreground">Save changes</strong> after editing your profile or study goals.
+          Appearance saves right away. Use <strong className="font-medium text-foreground">Save changes</strong> after editing your profile or study goals.
         </p>
       </nav>
 
@@ -808,7 +811,7 @@ export function SettingsClient() {
                   <p className="font-display text-[15px]">Your photo</p>
                   <p className="mt-1 max-w-md text-[11px] leading-relaxed text-muted-foreground">
                     A grey StrideApp owl is used until you add a photo. Images are cropped to a
-                    square and compressed before they are saved on this device.
+                    square and compressed before they are saved to your profile.
                   </p>
                   {avatarError && (
                     <p className="mt-2 text-[10.5px] leading-relaxed text-destructive">{avatarError}</p>
@@ -1004,8 +1007,8 @@ export function SettingsClient() {
                 Backup & other devices
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                Optional. Sign in once, then back up here and restore on your phone, laptop, or
-                another browser. Your study stays private until you choose to back it up.
+                Your account is signed in. Changes back up automatically, and the controls below let
+                you take a manual snapshot or restore this browser's offline copy.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -1017,11 +1020,11 @@ export function SettingsClient() {
                       API offline
                     </Badge>
                     <span className="text-[11px] text-muted-foreground">
-                      Set the Go API URL below, then test it.
+                      Set the Stride Cloud API URL below, then test it.
                     </span>
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                    Cloud accounts and Google Drive need the Go API. Local uploads, answers,
+                    Cloud accounts and Google Drive need Stride Cloud. Local uploads, answers,
                     quizzes, and progress still work without it.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -1184,7 +1187,7 @@ export function SettingsClient() {
                       <div>
                         <p className="flex items-center gap-2 text-[12.5px] font-medium">
                           <Database className="size-4 text-primary" />
-                          Cross-device backup
+                          Cloud backup
                         </p>
                         <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
                           {snapshotMeta?.exists
@@ -1220,9 +1223,9 @@ export function SettingsClient() {
                   <div className="flex items-start gap-2 rounded-2xl bg-muted/40 p-3 text-[10.5px] leading-relaxed text-muted-foreground">
                     <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
                     <span>
-                      To continue on another device, sign in there with the same account and choose
-                      Restore on this device. Restoring replaces that device’s library with this
-                      snapshot.
+                      To continue on another device, sign in there with the same account. StrideApp
+                      restores the latest snapshot automatically; the manual restore above replaces
+                      this browser’s offline copy.
                     </span>
                   </div>
                 </>
@@ -1451,7 +1454,7 @@ export function SettingsClient() {
                 {
                   value: "server" as const,
                   title: "Server + citations",
-                  description: "The Go API retrieves and composes with your chosen LLM. Same citation contract.",
+                  description: "Stride Cloud retrieves and composes with your chosen LLM. Same citation contract.",
                 },
               ].map((option) => (
                 <button
@@ -1490,8 +1493,8 @@ export function SettingsClient() {
                 Backups & storage
               </CardTitle>
               <p className="text-[12px] text-muted-foreground">
-                Your library lives in this browser. Export a backup before clearing it or moving
-                to another device.
+                Your library is cached in this browser and syncs through Stride Cloud. Export a
+                backup before clearing it.
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -1637,10 +1640,10 @@ export function SettingsClient() {
               </div>
               <ul className="mt-3 space-y-2.5">
                 {[
-                  "Your library stays in this browser.",
+                  "Your library keeps an offline copy in this browser.",
                   "Questions never leave the device in local mode.",
                   "Drive access is read-only.",
-                  "Cloud sync is optional and feature-flagged.",
+                  "Cloud sync starts when you sign in and keeps an offline copy.",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
                     <Check className="mt-0.5 size-3 shrink-0 text-primary" />
@@ -1658,8 +1661,9 @@ export function SettingsClient() {
                 About
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                StrideApp is a local-first study companion. The web app is a React + Vite
-                build; the API is Go + SQLite.
+                StrideApp is an offline-first study companion. The web app is a React + Vite
+                build; production sync runs on Vercel serverless functions and Blob storage, with a
+                Go + SQLite API available for local development.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <a

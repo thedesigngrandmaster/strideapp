@@ -31,7 +31,9 @@ export default function LoginPage() {
     }
   }, [auth.authenticated, auth.loading, auth.needsOnboarding, router]);
 
-  const noAccount = Boolean(!auth.loading && !auth.profile?.passwordHash);
+  const noAccount = Boolean(
+    !auth.loading && !auth.profile?.passwordHash && !auth.profile?.cloudAccount,
+  );
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -56,15 +58,15 @@ export default function LoginPage() {
       </div>
       <h1 className="mt-2 text-[30px] leading-[1.05] sm:text-[34px]">Sign in to your study space.</h1>
       <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-        Your library, saved answers, and progress are waiting on this device. A Stride
-        Cloud account works on every device.
+        Your library, saved answers, and progress sync through Stride Cloud, so you can
+        pick up on your laptop, tablet, or phone.
       </p>
 
       <div className="mt-6 space-y-3">
         <GoogleAuthButton label="Sign in with Google" />
         <p className="text-center text-[10.5px] leading-relaxed text-muted-foreground">
-          Google sign-in creates a Stride Cloud account if you are new, and connects
-          read-only Google Drive access.
+          Google sign-in opens your Stride Cloud account and connects read-only Google
+          Drive access.
         </p>
       </div>
 
@@ -80,8 +82,8 @@ export default function LoginPage() {
         {noAccount && (
           <div className="space-y-2">
             <AuthNote>
-              No account is saved in this browser yet. Create one first — your library and progress
-              stay on this device.
+              No Stride Cloud account is connected in this browser yet. Create one to back up
+              your library and continue on any device.
             </AuthNote>
             <Button asChild variant="outline" className="w-full">
               <Link href="/signup/">

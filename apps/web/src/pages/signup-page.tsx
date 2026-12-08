@@ -174,7 +174,7 @@ export default function SignupPage() {
     }
   };
 
-  if (auth.profile?.passwordHash) {
+  if (auth.profile?.passwordHash || auth.profile?.cloudAccount) {
     return (
       <div>
         <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
@@ -182,15 +182,15 @@ export default function SignupPage() {
           Account found
         </div>
         <h1 className="mt-2 text-[30px] leading-[1.05] sm:text-[34px]">
-          This device already has an account.
+          This browser is already linked to an account.
         </h1>
         <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-          Sign in with the email and password you used before. Your library and progress are still
-          here.
+          Sign in with the email and password you used before. Your library and progress
+          will sync back to this browser.
         </p>
         <AuthNote>
-          If you do not remember the password, clear local data from a signed-in session or use a
-          different browser profile.
+          To switch accounts, sign out or clear local data first. Your Stride Cloud backup
+          stays safe.
         </AuthNote>
         <Button asChild className="w-full">
 <Link href="/login/" className="mt-5 block">
@@ -214,7 +214,7 @@ export default function SignupPage() {
       </h1>
       <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
         {step === 0
-          ? "Create a local account, or use Google to sign up and connect Drive in one step."
+          ? "Create your Stride Cloud account, or use Google to sign up and connect Drive."
           : step === 1
             ? "This shapes your study context. You can change it later."
             : "Check that everything is right before opening your study space."}
@@ -256,8 +256,8 @@ export default function SignupPage() {
             <div className="rounded-2xl bg-primary-soft/40 p-3.5">
               <p className="text-[12px] font-medium">Use one account on every device</p>
               <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-                Continue with Google to create your Stride Cloud account and connect Drive in
-                one step. You can add academic details next.
+                Continue with Google to create your Stride Cloud account and connect read-only
+                Drive. You can add academic details next.
               </p>
               <GoogleAuthButton className="mt-3 w-full bg-card" label="Sign up with Google" />
             </div>
@@ -491,8 +491,8 @@ export default function SignupPage() {
               </div>
             </div>
             <AuthNote>
-              Your account stays in this browser. Google Drive is connected only after you sign in,
-              from Settings. Drive access is read-only.
+              Your account syncs through Stride Cloud, so you can continue on another device.
+              Google Drive access is read-only and can be disconnected in Settings.
             </AuthNote>
           </div>
         )}

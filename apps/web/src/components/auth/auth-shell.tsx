@@ -11,7 +11,7 @@ const points = [
   {
     icon: WifiOff,
     title: "Ready when the network is not",
-    body: "Your saved answers, quizzes, path, and progress stay on this device.",
+    body: "Your saved answers, quizzes, path, and progress are cached here and sync through Stride Cloud.",
   },
   {
     icon: Sparkles,
@@ -56,7 +56,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             </h1>
             <p className="reading mt-5 max-w-md text-[15px] leading-relaxed text-muted-foreground">
               Sign in first, then connect Google Drive. StrideApp indexes the text you choose and
-              keeps your answers, quizzes, and progress on this device.
+              keeps an offline copy on this device and syncs it through Stride Cloud.
             </p>
             <ul className="mt-8 space-y-4">
               {points.map((point) => {
@@ -80,7 +80,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             </ul>
             <p className="mt-8 flex items-center gap-2 text-[11px] text-muted-foreground">
               <Check className="size-3.5 text-primary" />
-              Your account and study library stay in this browser.
+              Your account syncs through Stride Cloud; this browser keeps an offline copy.
             </p>
           </section>
 
@@ -89,7 +89,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
               {children}
             </div>
             <p className="mt-3 text-center text-[10.5px] leading-relaxed text-muted-foreground">
-              This is a local account stored in this browser. No server account is created.
+              Stride Cloud keeps your account and progress in sync across devices. This browser keeps an offline copy.
             </p>
             <div className="mt-2 flex justify-center gap-4 text-[10px] text-muted-foreground">
               <Link href="/privacy/" className="hover:text-foreground">Privacy</Link>

@@ -1,5 +1,11 @@
 # StrideApp Architecture
 
+> **Production note.** The deployed StrideApp uses the `apps/web/api` Vercel Functions plus private
+> Vercel Blob storage for accounts, sessions, the Drive proxy, and snapshots. IndexedDB remains the
+> offline cache and local working copy. The Go API sections below describe the optional
+> local/self-hosted architecture. Where they say the Go API owns durable state, read “the configured
+> Stride API” — Vercel Functions for the deployment, Go + SQLite for self-hosting.
+
 ## 1. Principles
 
 1. **Local-first.** React reads and writes IndexedDB through repositories. The study loop works

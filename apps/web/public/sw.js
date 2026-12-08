@@ -1,5 +1,5 @@
 /* StrideApp service worker — dependency-free, versioned, offline-first. */
-const CACHE_VERSION = "stride-v8";
+const CACHE_VERSION = "stride-v10";
 const ROUTES = [
   "/",
   "/download/",
@@ -28,13 +28,15 @@ const STATIC_FILES = [
   "/icons/maskable-512.png",
   "/icons/apple-touch-icon.png",
   "/icons/favicon-32.png",
+  "/fonts/Onest-Variable.woff2",
+  "/fonts/Fredoka-Variable.woff2",
 ];
 const OFFLINE_URL = "/offline/";
 const NAV_TIMEOUT = 2500;
 
 async function cacheAssetsFromHtml(cache, html) {
   const matches = [
-    ...html.matchAll(/(?:src|href)="(\/(?:assets|icons)\/[^"]+)"/g),
+    ...html.matchAll(/(?:src|href)="(\/(?:assets|icons|fonts)\/[^"]+)"/g),
   ];
   const urls = [...new Set(matches.map((match) => match[1]))];
   await Promise.allSettled(
@@ -174,7 +176,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   // API traffic is never cached; data lives in IndexedDB.
-  if (url.pathname.startsWith("/v1/") || url.pathname === "/healthz") {
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/v1/") ||
+    url.pathname === "/healthz"
+  ) {
     event.respondWith(
       fetch(request).catch(
         () =>

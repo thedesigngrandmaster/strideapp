@@ -48,6 +48,7 @@ export interface Profile {
   passwordHash?: string;
   passwordSalt?: string;
   cloudAccount?: boolean;
+  cloudUserId?: string;
   xp: number;
   streak: number;
   longestStreak: number;

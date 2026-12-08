@@ -57,7 +57,7 @@ export default function TermsPage() {
 
         <LegalSection id="service" title="2. What StrideApp is">
           <p>
-            StrideApp is an independent, local-first study companion. It helps you index study
+            StrideApp is an independent, offline-first study companion. It helps you index study
             material, ask questions grounded in that material, generate quizzes and flashcards, and
             plan your study time. It is not affiliated with, endorsed by, or acting on behalf of your
             university or any examination body.
@@ -72,7 +72,7 @@ export default function TermsPage() {
         <LegalSection id="accounts" title="3. Accounts and security">
           <LegalList
             items={[
-              "A local account is stored in your browser. You are responsible for keeping your device, browser profile, and password secure.",
+              "Your Stride Cloud account is stored on the server, with an offline copy in your browser. You are responsible for keeping your device, browser profile, and password secure.",
               "A Stride Cloud account is optional. If you create one, you are responsible for activity under that account and for keeping your sign-in credentials private.",
               "Do not share your account in a way that lets others access material they are not entitled to see.",
               "Tell us promptly if you believe your account or connected Google Drive has been compromised.",

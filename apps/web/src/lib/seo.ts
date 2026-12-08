@@ -38,7 +38,7 @@ const ROUTES: Array<{ path: string } & RouteSeo> = [
     label: "Privacy",
     title: "Privacy policy — StrideApp",
     description:
-      "How StrideApp handles your study data: local-first storage, optional cloud accounts, Google Drive access, OCR, AI, and n8n integrations.",
+      "How StrideApp handles your study data: offline storage, synchronized Stride Cloud accounts, Google Drive access, OCR, AI, and n8n integrations.",
   },
   {
     path: "/terms",

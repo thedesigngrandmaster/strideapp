@@ -267,13 +267,13 @@ export default function DownloadPage() {
             },
             {
               icon: ShieldCheck,
-              title: "Local-first by default",
-              body: "Answers, quizzes, paths, and progress are stored on this device.",
+              title: "Offline-ready by design",
+              body: "Answers, quizzes, paths, and progress are cached on this device and sync through Stride Cloud.",
             },
             {
               icon: Smartphone,
               title: "One library, any screen",
-              body: "Install on your laptop and phone; cloud sync is optional and off by default.",
+              body: "Install on your laptop and phone; sign in once and your library follows you.",
             },
           ].map((item) => {
             const Icon = item.icon;

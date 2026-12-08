@@ -545,7 +545,7 @@ export default function LandingPage() {
                 </Button>
               </div>
               <p className="mt-4 text-[11px] text-muted-foreground">
-                Free personal MVP · No credit card · Text stays on this device by default
+                Free personal MVP · No credit card · Offline copy on every device
               </p>
             </div>
           </Reveal>

@@ -9,8 +9,8 @@ interface SignOutButtonProps {
 }
 
 export function SignOutButton({ compact = false, className }: SignOutButtonProps) {
-  const handleSignOut = () => {
-    signOut();
+  const handleSignOut = async () => {
+    await signOut();
     window.location.assign("/login/");
   };
 

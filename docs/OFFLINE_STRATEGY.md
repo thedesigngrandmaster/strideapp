@@ -1,5 +1,10 @@
 # Offline-First Strategy
 
+> **Production sync note.** IndexedDB remains the offline working copy and the source of truth while
+> offline. When Stride Cloud is configured, the app automatically uploads a private snapshot after
+> local changes and restores the latest snapshot after sign-in on a new device. Snapshot sync is
+> last-write-wins, not real-time collaboration.
+
 ## The contract
 
 > If it was generated on this device, it must be readable on this device — with or without a network.

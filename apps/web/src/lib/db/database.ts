@@ -73,6 +73,51 @@ export class StrideDatabase extends Dexie {
 
 export const db = new StrideDatabase();
 
+const CLOUD_DIRTY_KEY = "strideapp.cloud-dirty";
+let cloudDirty = false;
+
+/** Records that the local cache has changes the cloud snapshot does not have. */
+export function markCloudDirty(): void {
+  cloudDirty = true;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CLOUD_DIRTY_KEY, "1");
+  } catch {
+    // Storage can be unavailable in private or restricted contexts.
+  }
+}
+
+export function isCloudDirty(): boolean {
+  if (cloudDirty) return true;
+  if (typeof window === "undefined") return false;
+  try {
+    cloudDirty = window.localStorage.getItem(CLOUD_DIRTY_KEY) === "1";
+  } catch {
+    cloudDirty = false;
+  }
+  return cloudDirty;
+}
+
+export function clearCloudDirty(): void {
+  cloudDirty = false;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(CLOUD_DIRTY_KEY);
+  } catch {
+    // Ignore storage failures; the in-memory flag is already clear.
+  }
+}
+
+// Snapshot sync only needs to know whether something changed. Hooking the
+// data tables is cheaper and more reliable than hashing the whole database.
+for (const table of db.tables) {
+  if (table.name === "meta") continue;
+  const mark = () => markCloudDirty();
+  table.hook("creating", mark);
+  table.hook("updating", mark);
+  table.hook("deleting", mark);
+}
+
 export async function openDatabase(): Promise<void> {
   if (!db.isOpen()) {
     await db.open();

@@ -33,7 +33,7 @@ export function GoogleAuthButton({
       }
       if (!configured) {
         throw new Error(
-          "Google sign-in is not configured on the Stride API yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
+          "Google sign-in is not configured on Stride Cloud yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the deployment.",
         );
       }
       const redirect = `${window.location.origin}/auth/cloud?api=${encodeURIComponent(base)}`;

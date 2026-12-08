@@ -1,13 +1,28 @@
+import logoSvg from "@/assets/logo.svg?raw";
 import { cn } from "@/lib/utils";
+
+function inlineSvg(markup: string): string {
+  return markup
+    .replace(/^<\?xml[^>]*>\s*/i, "")
+    .replace(/<svg\b([^>]*)>/i, (_, attributes: string) => {
+      const cleaned = attributes
+        .replace(/\swidth="[^"]*"/i, "")
+        .replace(/\sheight="[^"]*"/i, "");
+      return `<svg${cleaned} class="h-full w-full" aria-hidden="true" focusable="false">`;
+    });
+}
+
+const LOGO_MARKUP = inlineSvg(logoSvg);
 
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <img
-      src="/icons/icon.svg"
-      alt=""
+    <span
+      className={cn(
+        "inline-grid size-9 shrink-0 place-items-center overflow-hidden rounded-full",
+        className,
+      )}
       aria-hidden="true"
-      className={cn("size-9 shrink-0 rounded-full object-contain", className)}
-      draggable={false}
+      dangerouslySetInnerHTML={{ __html: LOGO_MARKUP }}
     />
   );
 }

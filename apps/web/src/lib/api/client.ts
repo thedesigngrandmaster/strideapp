@@ -27,8 +27,19 @@ export class ApiError extends Error {
   }
 }
 
+const LOCAL_API = "http://localhost:8080";
+
 export function apiBase(override?: string): string {
-  const base = override?.trim() || import.meta.env.VITE_API_URL || "http://localhost:8080";
+  const configured = override?.trim() || import.meta.env.VITE_API_URL?.trim() || "";
+  let base = configured || (import.meta.env.PROD ? "/api" : LOCAL_API);
+  // A profile restored from an older local build can still point at the Go dev
+  // server. On the deployed app, always use the same-origin serverless API.
+  if (
+    import.meta.env.PROD &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(base)
+  ) {
+    base = "/api";
+  }
   return base.replace(/\/$/, "");
 }
 
@@ -141,6 +152,48 @@ export interface CloudCredentials {
   name?: string;
 }
 
+const MAX_SNAPSHOT_REQUEST_BYTES = 4_400_000;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+async function snapshotRequestBody(payload: unknown): Promise<string> {
+  const json = JSON.stringify(payload);
+  const encoded = new TextEncoder().encode(json);
+  if (encoded.byteLength <= MAX_SNAPSHOT_REQUEST_BYTES) return json;
+
+  if (typeof CompressionStream !== "undefined") {
+    try {
+      const stream = new Blob([encoded])
+        .stream()
+        .pipeThrough(new CompressionStream("gzip"));
+      const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+      const data = bytesToBase64(compressed);
+      if (data.length <= MAX_SNAPSHOT_REQUEST_BYTES) {
+        return JSON.stringify({
+          encoding: "gzip",
+          data,
+          originalBytes: encoded.byteLength,
+        });
+      }
+    } catch {
+      // Fall through to the clear size error below.
+    }
+  }
+
+  throw new ApiError(
+    "This backup is too large to sync. Remove large files or keep this device as the local copy.",
+    413,
+    "too_large",
+  );
+}
+
 export const api = {
   health(base?: string): Promise<{ status: string; version?: string }> {
     return request(apiBase(base), "/healthz", { method: "GET" }, 5_000);
@@ -230,13 +283,14 @@ export const api = {
     return request(apiBase(base), "/v1/sync/snapshot/meta", { method: "GET" }, 20_000);
   },
 
-  saveSnapshot(
+  async saveSnapshot(
     base: string | undefined,
     payload: unknown,
   ): Promise<{ ok: boolean; meta: CloudSnapshotMeta }> {
+    const body = await snapshotRequestBody(payload);
     return request(apiBase(base), "/v1/sync/snapshot", {
       method: "PUT",
-      body: JSON.stringify(payload),
+      body,
     }, 90_000);
   },
 

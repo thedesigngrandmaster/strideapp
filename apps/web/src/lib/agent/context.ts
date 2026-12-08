@@ -8,7 +8,7 @@ import {
 import { todayKey } from "@/lib/date";
 import type { AgentContext } from "@/lib/agent/types";
 
-/** One intentional read boundary for the local agent. The Go API can implement the same interface later. */
+/** One intentional read boundary for the local agent. A server API can implement the same interface later. */
 export async function loadAgentContext(): Promise<AgentContext | null> {
   const [profile, documents, chunks, plan, slots, sessions, memory] = await Promise.all([
     db.profile.get("me"),

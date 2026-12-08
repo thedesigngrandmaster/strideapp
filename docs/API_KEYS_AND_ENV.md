@@ -1,5 +1,12 @@
 # API keys, OAuth clients, and environment files
 
+> **Production deployment note.** The deployed Stride Cloud API (`apps/web/api`) runs as Vercel
+> Functions and stores private account/snapshot objects in Vercel Blob. Its production variables are
+> `AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+> `GOOGLE_REDIRECT_URL=https://<domain>/api/v1/auth/google/callback`,
+> `BLOB_READ_WRITE_TOKEN`, and `VITE_API_URL=/api`. The Go API checklist in this document applies to
+> local development and self-hosting.
+
 This page is the complete key checklist for running StrideApp locally or in production. It is
 written for the current codebase:
 

@@ -87,7 +87,7 @@ export default function NotFound() {
         </h1>
         <p className="reading mx-auto mt-4 max-w-md text-[13.5px] leading-relaxed text-muted-foreground sm:text-[14px]">
           The page you&apos;re looking for doesn&apos;t exist or has been moved. Your library,
-          saved answers, and progress are safe on this device.
+          saved answers, and progress are safe in Stride Cloud and cached on this device.
         </p>
 
         <div className="mt-7 flex w-full flex-col justify-center gap-2 sm:w-auto sm:flex-row">
@@ -135,7 +135,7 @@ export default function NotFound() {
 
         <p className="mt-10 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
           <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-          Offline-first. Your data stays on this device.
+          Offline-first. Your data is cached on this device.
         </p>
       </section>
     </main>
